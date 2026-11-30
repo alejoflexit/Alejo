@@ -146,6 +146,59 @@ async function extraerNroFactura(file) {
   } catch { return null; }
 }
 
+// Lee un comprobante de ARCA igual que la página del link (public/factura.html → leerTexto):
+// primero el nombre de archivo CUIT_TIPO_PV_NUMERO.pdf, después el texto. Mantener las dos iguales.
+function numeroAR(x) {
+  let t = String(x).replace(/\s/g, '');
+  if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/\.\d{3}(\.|$)/.test(t)) t = t.replace(/\./g, '');
+  const n = parseFloat(t);
+  return isFinite(n) && n > 0 ? n : null;
+}
+function leerComprobante(texto, nombreArchivo) {
+  const t = String(texto || '').replace(/\s+/g, ' ');
+  const r = { tipo: null, monto: null, nro: null, cuit: null, letra: null, pv: null, numero: null, fecha: null };
+  const LET = { 1: 'A', 2: 'A', 3: 'A', 6: 'B', 7: 'B', 8: 'B', 11: 'C', 12: 'C', 13: 'C' };
+  const TIPO = { 1: 'factura', 6: 'factura', 11: 'factura', 2: 'nd', 7: 'nd', 12: 'nd', 3: 'nc', 8: 'nc', 13: 'nc' };
+  let m = String(nombreArchivo || '').match(/(\d{11})_0*(\d{1,3})_(\d{1,5})_(\d{1,8})/);
+  if (m) { const c1 = Number(m[2]); r.cuit = m[1]; r.letra = LET[c1] || null; r.tipo = TIPO[c1] || null; r.pv = m[3]; r.numero = m[4]; }
+  if (!r.tipo) {
+    if (/NOTA\s+DE\s+D[ÉE]BITO/i.test(t)) r.tipo = 'nd';
+    else if (/NOTA\s+DE\s+CR[ÉE]DITO/i.test(t)) r.tipo = 'nc';
+    else if (/FACTURA/i.test(t)) r.tipo = 'factura';
+  }
+  const cod = t.match(/C[OÓ]D(?:IGO)?\.?\s*N?[º°]?\s*:?\s*0*(\d{1,3})\b/i);
+  if (cod) { const c = Number(cod[1]); r.letra = r.letra || LET[c] || null; if (TIPO[c]) r.tipo = TIPO[c]; }
+  if (!r.letra) { m = t.match(/\b(?:FACTURA|NOTA\s+DE\s+(?:D[ÉE]BITO|CR[ÉE]DITO))\s+([ABC])\b/i); if (m) r.letra = m[1].toUpperCase(); }
+  if (!r.pv || !r.numero) {
+    m = t.match(/\b(\d{4,5})\s*-?\s+(\d{8})\b/) || t.match(/\b(\d{4,5})-(\d{8})\b(?!\s*-)/);
+    if (m) { r.pv = m[1]; r.numero = m[2]; }
+    else {
+      const mp = t.match(/Punto\s+de\s+Venta\s*:?\s*(\d{1,5})\b/i), mn = t.match(/Comp\.?\s*N[roº°.]*\s*:?\s*(\d{8})\b/i);
+      if (mp && mn) { r.pv = mp[1]; r.numero = mn[1]; }
+    }
+  }
+  m = t.match(/Importe\s+Total\s*:?\s*\$?\s*([\d.]+,\d{2})/i);
+  if (m) r.monto = numeroAR(m[1]);
+  if (!r.monto) {
+    const montos = (t.match(/\b\d{1,3}(?:\.\d{3})*,\d{2}\b|\b\d+,\d{2}\b/g) || []).map(numeroAR).filter(Boolean);
+    if (montos.length) r.monto = Math.max(...montos);
+  }
+  m = t.match(/Fecha\s+de\s+Emisi[oó]n\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i) || t.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+  if (m) r.fecha = `${m[3]}-${m[2]}-${m[1]}`;
+  if (!r.cuit) { m = t.match(/\b(20|23|24|27|30|33|34)-?(\d{8})-?(\d)\b/); if (m) r.cuit = m[1] + m[2] + m[3]; }
+  if (r.numero) r.nro = String(r.numero).slice(-4);
+  return r;
+}
+async function leerPdfComprobante(file) {
+  try {
+    const pdfjs = await cargarPdfJs();
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const tc = await (await doc.getPage(1)).getTextContent();
+    return leerComprobante(tc.items.map(i => i.str).join(' '), file.name);
+  } catch { return leerComprobante('', file.name); }
+}
+
 // "4/8 17:25" — fecha corta de cuándo se marcó pagado
 function fmtCuando(iso) {
   if (!iso) return '';
@@ -272,7 +325,7 @@ export default function PagosPagador({ tarifas }) {
       .then(rows => setCierres(rows || []))
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-    sb(`facturas_comprobantes?select=id,cierre_id,tipo,xubio_id&borrado_at=is.null&semana_label=eq.${semana}`)
+    sb(`facturas_comprobantes?select=id,cierre_id,tipo,nro,monto,xubio_id&borrado_at=is.null&semana_label=eq.${semana}`)
       .then(rows => {
         const m = {};
         (rows || []).forEach(r => { (m[r.cierre_id] = m[r.cierre_id] || []).push(r); });
@@ -309,6 +362,7 @@ export default function PagosPagador({ tarifas }) {
         facturaMonto: c.factura_monto ?? null, // neto de lo que subió el cadete por su link (si lo usó)
         alias, cuil: t.cuil || '', cbu,
         facturaNombre: t.factura_nombre || '',
+        facturaToken: t.factura_token || '',
         facturaDeOtro: facturaDeOtro(t.factura_nombre, t.nombre, t.nombre_lightdata, c.cadete),
       };
       const partes = (Array.isArray(c.pagos) ? c.pagos : []).filter(p => (+p.monto || 0) > 0);
@@ -439,6 +493,39 @@ export default function PagosPagador({ tarifas }) {
     if (!tiposOk.includes(file.type)) { setError('Ese archivo no parece una factura: tiene que ser PDF o imagen (JPG/PNG).'); return; }
     if (file.size > 15 * 1024 * 1024) { setError('El archivo es muy pesado (máx. 15 MB).'); return; }
     setBusyId(f.key); setError('');
+    // PDF de un cadete con link: se registra IGUAL que si lo hubiera subido él por el link
+    // (lee tipo/número/CUIT/importe, cierra solo si coincide, y queda listo para "Cargar en Xubio").
+    if (file.type === 'application/pdf' && f.facturaToken) {
+      try {
+        const leido = await leerPdfComprobante(file);
+        const tipo = leido.tipo || 'factura';
+        const ya = (comprobantes[f.id] || []).some(c => c.tipo === tipo && leido.nro && c.nro === leido.nro
+          && (leido.monto == null || Math.round(Number(c.monto)) === Math.round(leido.monto)));
+        if (ya) { setError(`${f.nombre}: esa factura (…${leido.nro}) ya estaba cargada.`); return; }
+        const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        const path = `link/${f.facturaToken}/${semanaSel}/${rand}.pdf`;
+        const up = await authedFetch(`${SUPABASE_URL}/storage/v1/object/facturas/${path}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file,
+        });
+        if (!up.ok) throw new Error(`No se pudo guardar el PDF (${up.status}).`);
+        const res = await authedFetch(`${SUPABASE_URL}/rest/v1/rpc/factura_link_registrar`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            p_token: f.facturaToken, p_semana: semanaSel, p_archivo: path, p_tipo: tipo,
+            p_nro: leido.nro, p_monto: leido.monto, p_monto_origen: leido.monto ? 'pdf' : 'manual', p_cuit: leido.cuit,
+            p_letra: leido.letra, p_punto_venta: leido.pv, p_numero: leido.numero, p_fecha: leido.fecha,
+          }),
+        });
+        const j = await res.json().catch(() => null);
+        if (!res.ok || !j || !j.ok) {
+          const MOT = { no_confirmada: 'la semana no está confirmada', pagada: 'ya está pagada', efectivo: 'cobra en efectivo', demasiados: 'demasiados archivos hoy' };
+          throw new Error(`${f.nombre}: no se pudo registrar — ${(j && (MOT[j.motivo] || j.motivo || j.message)) || res.status}`);
+        }
+        cargarCierres(semanaSel);
+      } catch (e) { setError(e.message); }
+      finally { setBusyId(null); }
+      return;
+    }
     try {
       const ext = file.type === 'application/pdf' ? 'pdf' : (file.type.split('/')[1] || 'bin');
       const path = `${semanaSel}/${f.id}.${ext}`;
