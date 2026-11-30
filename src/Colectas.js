@@ -943,7 +943,8 @@ function ColectasInner({ soloArribos = false, irA }) {
       msg += `\n  📍 ${dir}`;
       const horaCli = c.horario || (c.hora_habitual ? `${c.hora_habitual}:00` : '');
       if (horaCli) msg += ` · ${horaCli}`;
-      const montoDia = registros[c.id]?.monto ?? c.monto;
+      // Mismo orden que Pagos/Liquidaciones: precio del día > precio de ESTE chofer en el cliente > precio general
+      const montoDia = registros[c.id]?.monto ?? precioChofer(preciosChofer, c.id, chofer) ?? c.monto;
       if (montoDia) msg += ` · $${Number(montoDia).toLocaleString('es-AR')}`;
       msg += '\n';
     });
