@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { armarCadetes, resumen, enMano, quedaronPlanta, gestionados, enAlerta, minSinEntregar, saludDatos, hhmm, hace, INICIO_REPARTO, FIN_REPARTO, BALDE,
-  indexarHistorial, antiguedadDe, mensajeReclamo, textoAntiguedad, nuevosRecientes, normNombre, RECIENTES_DIAS, NUEVO_JORNADAS } from "./monitoreoShared";
+  indexarHistorial, antiguedadDe, mensajeReclamo, esLogistica, textoAntiguedad, nuevosRecientes, normNombre, RECIENTES_DIAS, NUEVO_JORNADAS } from "./monitoreoShared";
 import { slaMeli } from "./slaShared";
 import CierreTurno from "./CierreTurno";
 import { ABRIR_CADETE_KEY, ActivarAvisos } from "./AlertasReparto";
@@ -105,7 +105,7 @@ export default function Monitoreo() {
   const hoyISO = isoDe(datos && datos.fecha);
   const idxHist = useMemo(() => (hist ? indexarHistorial(hist) : null), [hist]);
   const cadetes = useMemo(() => (datos ? armarCadetes(datos.porCadete, ahoraDato) : [])
-    .map((c) => ({ ...c, antig: antiguedadDe(idxHist, c.nombre, hoyISO) })), [datos, ahoraDato, idxHist, hoyISO]);
+    .map((c) => ({ ...c, antig: antiguedadDe(idxHist, c.nombre, hoyISO), logistica: esLogistica(c.nombre) })), [datos, ahoraDato, idxHist, hoyISO]);
   useEffect(() => {
     if (!irA || !cadetes.some((c) => c.nombre === irA)) return;
     setBusca(""); setFiltro("todos"); setAbierto(irA); setIrA(null);
@@ -117,17 +117,22 @@ export default function Monitoreo() {
   const datosCaidos = !!error || salud.nivel === "crit";
   const conReglas = cadetes.some((c) => c.flexRiesgo !== undefined);
 
+  // "Solo personas": oculta las logísticas de la lista (se recuerda por navegador)
+  const [soloPersonas, setSoloPersonas] = useState(() => { try { return localStorage.getItem("fx_mon_solo_personas") === "1"; } catch (e) { return false; } });
+  useEffect(() => { try { localStorage.setItem("fx_mon_solo_personas", soloPersonas ? "1" : "0"); } catch (e) {} }, [soloPersonas]);
+  const nLogisticas = useMemo(() => cadetes.filter((c) => c.logistica).length, [cadetes]);
+  const lista = useMemo(() => (soloPersonas ? cadetes.filter((c) => !c.logistica) : cadetes), [cadetes, soloPersonas]);
   const cuenta = useMemo(() => ({
-    atencion: cadetes.filter(esAtencion).length,
-    nuevos: nuevosHoy.length,
-    en_ruta: cadetes.filter((c) => c.estado.clave !== "termino" && !esAtencion(c)).length,
-    termino: cadetes.filter((c) => c.estado.clave === "termino").length,
-    todos: cadetes.length,
-  }), [cadetes, nuevosHoy]);
+    atencion: lista.filter(esAtencion).length,
+    nuevos: lista.filter((c) => c.antig).length,
+    en_ruta: lista.filter((c) => c.estado.clave !== "termino" && !esAtencion(c)).length,
+    termino: lista.filter((c) => c.estado.clave === "termino").length,
+    todos: lista.length,
+  }), [lista]);
 
   const visibles = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return cadetes.filter((c) => {
+    return lista.filter((c) => {
       if (q) return c.nombre.toLowerCase().includes(q);
       if (filtro === "atencion") return esAtencion(c);
       if (filtro === "nuevos") return !!c.antig;
@@ -135,7 +140,7 @@ export default function Monitoreo() {
       if (filtro === "termino") return c.estado.clave === "termino";
       return true;
     });
-  }, [cadetes, filtro, busca]);
+  }, [lista, filtro, busca]);
 
   if (sinEndpoint) {
     return (
@@ -198,6 +203,13 @@ export default function Monitoreo() {
           </div>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cadete…"
             style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 10, color: C.ink, padding: "8px 12px", fontSize: 13, width: 170, maxWidth: "50vw" }} />
+          {nLogisticas > 0 && (
+            <button onClick={() => setSoloPersonas((v) => !v)} aria-pressed={soloPersonas}
+              title={soloPersonas ? `Ocultando ${nLogisticas} logística${nLogisticas > 1 ? "s" : ""}` : "Ocultar las logísticas (redes que reparten entre varios choferes)"}
+              style={{ background: soloPersonas ? "rgba(255,255,255,0.09)" : C.soft, border: `1px solid ${C.line}`, borderRadius: 10, color: soloPersonas ? C.ink : C.ink2, padding: "8px 12px", fontSize: 13, fontWeight: soloPersonas ? 600 : 500, cursor: "pointer" }}>
+              {soloPersonas ? `Solo personas · ${nLogisticas} logísticas ocultas` : "Solo personas"}
+            </button>
+          )}
         </div>
 
         {visibles.length === 0 ? (
@@ -380,6 +392,7 @@ function FilaCadete({ id, c, ahora, abierto, onToggle, sinAlertas }) {
           <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 14, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 600, flexShrink: 0,
             background: alerta ? "rgba(232,97,95,0.14)" : C.soft, color: alerta ? C.rojo : C.ink2 }}>{iniciales(c.nombre)}</span>
           <span style={{ fontWeight: 600, fontSize: 14 }}>{c.nombre}</span>
+          {c.logistica && <span title="Logística: red que reparte entre varios choferes" style={{ fontSize: 11, fontWeight: 600, color: C.ink2, background: C.soft, border: `1px solid ${C.line}`, borderRadius: 6, padding: "1px 7px", whiteSpace: "nowrap" }}>Logística</span>}
           {c.antig && <EtiquetaNuevo a={c.antig} />}
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: C.ink2 }}>
             <Punto tono={tonoEstado(c.estado)} />{c.estado.label}

@@ -160,3 +160,11 @@ test("reclamo: Flex primero, después particulares; sin Nadie ni repro; cambia d
   expect(mensajeReclamo(c, 21 * 60 + 30)).toContain("ya pasaron las 21");
   expect(mensajeReclamo({ nombre: "A", detalle: [{ id: 9, tipo: "repro21" }] }, 0)).toBeNull();
 });
+
+import { esLogistica } from "./monitoreoShared";
+test("logísticas: matchea sin tildes ni espacios dobles; no confunde nombres parecidos", () => {
+  expect(esLogistica("Marcelo Cáceres")).toBe(true);
+  expect(esLogistica("marcos  acuna")).toBe(true);
+  expect(esLogistica("Gabriela Diaz")).toBe(false);
+  expect(esLogistica("Ariel Ferrero")).toBe(false);
+});

@@ -243,3 +243,11 @@ export function mensajeReclamo(c, ahora) {
   out.push("", "¿Cómo venís? Avisame si tenés algún problema con alguno.");
   return out.join("\n");
 }
+
+// ── Logísticas (lista de Alejo, 30/11) ──
+// Nombres de la columna Cadete que son redes que reparten entre varios choferes, no una persona.
+// Se marcan y se pueden ocultar; las alertas siguen (un Flex en riesgo pesa igual).
+// Escritos como vienen en LightData ("Damian Vacirca" es el Damián Basirca de la lista).
+export const LOGISTICAS = ["Yamila Segovia", "Marcelo Caceres", "Gabriela Fernandez", "Marcos Acuña", "Damian Vacirca", "Paula Rubilar", "Kevin Ferrer"];
+const SET_LOGISTICAS = new Set(LOGISTICAS.map(normNombre));
+export const esLogistica = (nombre) => SET_LOGISTICAS.has(normNombre(nombre));
