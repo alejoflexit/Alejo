@@ -1,0 +1,139 @@
+// Bot GeoEnvíos — ubica en LightData los envíos que quedaron sin coordenadas.
+// Solo guarda cuando el mapa de la Ciudad (USIG, cubre CABA y AMBA) devuelve UNA
+// única coincidencia con la misma calle, la misma altura y la misma localidad/partido.
+// Todo lo dudoso queda para hacer a mano en LightData → Envíos → GeoEnvíos.
+//
+// Uso:  LIGHTDATA_USER=... LIGHTDATA_PASS=... node automation/geoenvios_bot.js
+//       DRY_RUN=1  → no guarda nada, solo muestra qué haría.
+//       MAX_GUARDAR=50 → tope de guardados por corrida (default 200).
+
+const BASE = 'https://flexit.lightdata.app';
+const EMPRESA = 125;
+const DRY = process.env.DRY_RUN === '1';
+const MAX = parseInt(process.env.MAX_GUARDAR || '200', 10);
+const USER = process.env.LIGHTDATA_USER || process.env.LD_USER;
+const PASS = process.env.LIGHTDATA_PASSWORD || process.env.LIGHTDATA_PASS;
+
+let cookie = '';
+
+async function login() {
+  const r = await fetch(`${BASE}/system_user/process_login.php`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ user: USER, pass: PASS, mantener: '1', pos: '' }),
+    redirect: 'manual',
+  });
+  cookie = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  if (!cookie) throw new Error('Login LightData sin cookies');
+}
+
+async function ld(path, params) {
+  for (let intento = 0; intento < 2; intento++) {
+    const r = await fetch(`${BASE}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+      body: new URLSearchParams(params),
+    });
+    const t = await r.text();
+    try { return JSON.parse(t); } catch { await login(); } // sesión vencida → re-login
+  }
+  throw new Error(`Respuesta inválida de ${path}`);
+}
+
+const listar = () => ld('modules/envios/geoenvios/listado/controlador.php', {
+  operador: 'getEnviosNoGPS', didcliente: '', tracking: '', origen: '', servicio: '', estado: '',
+});
+
+const guardar = (e, lat, lng) => ld('modules/envios/alta/controlador.php', {
+  ilat: lat, ilong: lng, operador: 'setcoordenadasGPS', envio: e.did,
+  didEmpresa: EMPRESA, Direccion: (e.direccion || '').trim(), geoCoder: 1,
+});
+
+// ---------- normalización de direcciones ----------
+const norm = (s) => (s || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const RELLENO = /\b(av|avda|avenida|calle|pje|pasaje|presidente|pres|pte|general|gral|gnral|teniente|tte|coronel|cnel|doctor|dr|ingeniero|ing|capitan|cap|almirante|alte|comodoro|santa|san|del|de|la|los|las|el)\b/g;
+const TITULOS = /\b(presidente|pres|pte|general|gral|teniente|tte|coronel|cnel|doctor|dr)\b\.?/gi;
+
+function partes(dir) {
+  let s = (dir || '').replace(/\s*,\s*(?=\d)/g, ' ').trim();     // "Mansilla, 2935"
+  const adelante = s.match(/^(\d+)\s+(.+)$/);                     // "2751 Scalabrini Ortiz"
+  if (adelante) s = `${adelante[2]} ${adelante[1]}`;
+  const m = s.match(/^(.*?)[\s,]+(\d{1,5})\b/);
+  return m ? { calle: m[1], altura: +m[2] } : null;
+}
+
+async function usig(q) {
+  const u = `https://servicios.usig.buenosaires.gob.ar/normalizar/?direccion=${encodeURIComponent(q)}&geocodificar=true&srid=4326&maxOptions=10`;
+  try {
+    const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
+    return (await r.json()).direccionesNormalizadas || [];
+  } catch { return []; }
+}
+
+async function ubicar(e) {
+  const p = partes(e.direccion);
+  if (!p) return { motivo: 'sin altura' };
+  const cp = parseInt(e.cp, 10) || 0;
+  const esCaba = /capital|caba/i.test(`${e.ciudad} ${e.provincia}`) || (cp >= 1000 && cp < 1500);
+  const zona = esCaba ? ', caba' : (e.localidad ? `, ${e.localidad}` : '');
+
+  let c = await usig(`${p.calle} ${p.altura}${zona}`);
+  if (!c.length) c = await usig(`${p.calle.replace(TITULOS, '')} ${p.altura}${esCaba ? ', caba' : ''}`);
+
+  // misma altura exacta
+  c = c.filter((x) => x.tipo === 'calle_altura' && +x.altura === p.altura && x.coordenadas);
+  // todas las palabras importantes de la calle tienen que estar en el resultado
+  const palabras = norm(p.calle).replace(RELLENO, ' ').split(' ').filter((w) => w.length > 2);
+  c = c.filter((x) => palabras.length && palabras.every((w) =>
+    norm(x.nombre_calle).split(' ').some((z) => z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5))))));
+  // misma localidad / partido
+  if (esCaba) c = c.filter((x) => x.cod_partido === 'caba');
+  else {
+    const L = norm(`${e.localidad || ''} ${e.ciudad || ''}`);
+    c = c.filter((x) => x.cod_partido !== 'caba' &&
+      (L.includes(norm(x.nombre_localidad)) || L.includes(norm(x.nombre_partido))));
+  }
+  const unicos = [...new Map(c.map((x) => [`${x.coordenadas.x},${x.coordenadas.y}`, x])).values()];
+  if (unicos.length !== 1) return { motivo: unicos.length ? 'ambigua' : 'no encontrada' };
+  const u = unicos[0];
+  return { lat: +u.coordenadas.y, lng: +u.coordenadas.x, match: u.direccion };
+}
+
+// ---------- corrida ----------
+(async () => {
+  if (!USER || !PASS) throw new Error('Faltan LIGHTDATA_USER / LIGHTDATA_PASS');
+  await login();
+
+  const vistos = new Set(); // la lista trae de a 75: los guardados salen y aparecen los siguientes
+  const dudosos = [];
+  let guardados = 0, fallas = 0, totalInicial = null;
+
+  while (guardados < MAX) {
+    const r = await listar();
+    if (totalInicial == null) totalInicial = r.cantidadTotalPaquetes;
+    const nuevos = (r.datos || []).filter((e) => !vistos.has(e.did));
+    if (!nuevos.length) break;
+    for (const e of nuevos) {
+      vistos.add(e.did);
+      const u = await ubicar(e);
+      if (!u.lat) { dudosos.push(`${e.tracking}\t${e.direccion}\t${e.localidad || ''}\t${u.motivo}`); continue; }
+      if (DRY) { console.log(`[seco] ${e.direccion} (${e.localidad}) → ${u.match}`); guardados++; continue; }
+      const g = await guardar(e, u.lat, u.lng);
+      if (g && g.estado) { guardados++; console.log(`✓ ${e.direccion} (${e.localidad}) → ${u.match}`); }
+      else { fallas++; console.log(`✗ ${e.direccion}: ${JSON.stringify(g)}`); }
+      if (guardados >= MAX) break;
+    }
+    if (DRY) break; // en seco la lista no avanza
+  }
+
+  console.log('\n--- Para hacer a mano en GeoEnvíos ---');
+  dudosos.forEach((d) => console.log(d));
+  const resumen = `GeoEnvíos: ${DRY ? 'se guardarían' : 'guardados'} ${guardados}, a mano ${dudosos.length}, fallas ${fallas} (pendientes al arrancar: ${totalInicial})`;
+  console.log(`\n${resumen}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+      `### ${resumen}\n\n| Tracking | Dirección | Localidad | Motivo |\n|---|---|---|---|\n${dudosos.map((d) => `| ${d.split('\t').join(' | ')} |`).join('\n')}\n`);
+  }
+  if (fallas > 0 && guardados === 0) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });

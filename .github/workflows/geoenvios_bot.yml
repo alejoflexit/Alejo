@@ -1,0 +1,33 @@
+name: Bot GeoEnvíos
+
+# Cada hora de 8 a 20 (hora Argentina = UTC-3), todos los días.
+on:
+  schedule:
+    - cron: '7 11-23 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Prueba en seco (no guarda nada)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: geoenvios-bot
+  cancel-in-progress: false
+
+jobs:
+  geo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ubicar envíos sin coordenadas
+        env:
+          LIGHTDATA_USER: ${{ secrets.LIGHTDATA_USER }}
+          LIGHTDATA_PASSWORD: ${{ secrets.LIGHTDATA_PASSWORD }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          MAX_GUARDAR: '200'
+        run: node automation/geoenvios_bot.js
