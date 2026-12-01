@@ -40,9 +40,12 @@ async function ld(path, params) {
   throw new Error(`Respuesta inválida de ${path}`);
 }
 
-const listar = () => ld('modules/envios/geoenvios/listado/controlador.php', {
-  operador: 'getEnviosNoGPS', didcliente: '', tracking: '', origen: '', servicio: '', estado: '',
+// LightData devuelve como máximo 75 por consulta: si arriba quedan 75 dudosos, no se ven los de abajo.
+// Por eso se recorre por origen y por cliente+origen, que son filtros de la misma pantalla.
+const listar = (f = {}) => ld('modules/envios/geoenvios/listado/controlador.php', {
+  operador: 'getEnviosNoGPS', didcliente: '', tracking: '', origen: '', servicio: '', estado: '', ...f,
 });
+const ORIGENES = ['0', '1', '12', '2', '3', '4', '5', '6', '7', '8', '9', '11', '21'];
 
 const guardar = (e, lat, lng) => ld('modules/envios/alta/controlador.php', {
   ilat: lat, ilong: lng, operador: 'setcoordenadasGPS', envio: e.did,
@@ -105,26 +108,42 @@ async function ubicar(e) {
   if (!USER || !PASS) throw new Error('Faltan LIGHTDATA_USER / LIGHTDATA_PASS');
   await login();
 
-  const vistos = new Set(); // la lista trae de a 75: los guardados salen y aparecen los siguientes
+  const vistos = new Set();
   const dudosos = [];
+  const clientes = new Set();
   let guardados = 0, fallas = 0, totalInicial = null;
 
-  while (guardados < MAX) {
-    const r = await listar();
-    if (totalInicial == null) totalInicial = r.cantidadTotalPaquetes;
-    const nuevos = (r.datos || []).filter((e) => !vistos.has(e.did));
-    if (!nuevos.length) break;
-    for (const e of nuevos) {
-      vistos.add(e.did);
-      const u = await ubicar(e);
-      if (!u.lat) { dudosos.push(`${e.tracking}\t${e.direccion}\t${e.localidad || ''}\t${u.motivo}`); continue; }
-      if (DRY) { console.log(`[seco] ${e.direccion} (${e.localidad}) → ${u.match}`); guardados++; continue; }
-      const g = await guardar(e, u.lat, u.lng);
-      if (g && g.estado) { guardados++; console.log(`✓ ${e.direccion} (${e.localidad}) → ${u.match}`); }
-      else { fallas++; console.log(`✗ ${e.direccion}: ${JSON.stringify(g)}`); }
-      if (guardados >= MAX) break;
+  async function recorrer(filtro) {
+    while (guardados < MAX) {
+      const r = await listar(filtro);
+      if (totalInicial == null) totalInicial = r.cantidadTotalPaquetes;
+      const datos = r.datos || [];
+      datos.forEach((e) => clientes.add(String(e.didCliente)));
+      const nuevos = datos.filter((e) => !vistos.has(e.did));
+      if (!nuevos.length) return r.cantidadTotalPaquetes || 0;
+      for (const e of nuevos) {
+        vistos.add(e.did);
+        const u = await ubicar(e);
+        if (!u.lat) { dudosos.push(`${e.tracking}\t${e.direccion}\t${e.localidad || ''}\t${u.motivo}`); continue; }
+        if (DRY) { console.log(`[seco] ${e.direccion} (${e.localidad}) → ${u.match}`); guardados++; continue; }
+        const g = await guardar(e, u.lat, u.lng);
+        if (g && g.estado) { guardados++; console.log(`✓ ${e.direccion} (${e.localidad}) → ${u.match}`); }
+        else { fallas++; console.log(`✗ ${e.direccion}: ${JSON.stringify(g)}`); }
+        if (guardados >= MAX) return 0;
+      }
+      if (DRY) return r.cantidadTotalPaquetes || 0; // en seco la lista no avanza
     }
-    if (DRY) break; // en seco la lista no avanza
+    return 0;
+  }
+
+  await recorrer({});
+  const conPendientes = [];
+  for (const origen of ORIGENES) {
+    const quedan = await recorrer({ origen });
+    if (quedan > 0) conPendientes.push(origen);
+  }
+  for (const origen of conPendientes) {
+    for (const didcliente of clientes) await recorrer({ origen, didcliente });
   }
 
   console.log('\n--- Para hacer a mano en GeoEnvíos ---');
