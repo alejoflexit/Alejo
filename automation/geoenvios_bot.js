@@ -58,8 +58,17 @@ const norm = (s) => (s || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, ''
 const RELLENO = /\b(av|avda|avenida|calle|pje|pasaje|presidente|pres|pte|general|gral|gnral|teniente|tte|coronel|cnel|doctor|dr|ingeniero|ing|capitan|cap|almirante|alte|comodoro|santa|san|del|de|la|los|las|el)\b/g;
 const TITULOS = /\b(presidente|pres|pte|general|gral|teniente|tte|coronel|cnel|doctor|dr)\b\.?/gi;
 
+// "CP 1608 - Troncos del Talar, Troncos del Talar, Buenos Aires" → "Troncos del Talar"
+function limpiarLocalidad(l) {
+  let s = (l || '').toString().replace(/^null$/i, '');
+  s = s.replace(/^\s*-?\s*CP\s*\d*\s*-\s*/i, '').replace(/,?\s*(buenos aires|bs\.? ?as\.?|provincia de buenos aires)\s*$/i, '');
+  return s.replace(/\s*-\s*bs\.?\s*as.*$/i, '').split(',')[0].trim();
+}
+
 function partes(dir) {
-  let s = (dir || '').replace(/\s*,\s*(?=\d)/g, ' ').trim();     // "Mansilla, 2935"
+  let s = (dir || '').split(/\s\/\s|referencia:|entre:|\(/i)[0];   // saca notas pegadas
+  s = s.replace(/^\s*calle\s+/i, '');                               // "Calle Chacabuco 2271"
+  s = s.replace(/\s*,\s*(?=\d)/g, ' ').trim();                       // "Mansilla, 2935"
   const adelante = s.match(/^(\d+)\s+(.+)$/);                     // "2751 Scalabrini Ortiz"
   if (adelante) s = `${adelante[2]} ${adelante[1]}`;
   const m = s.match(/^(.*?)[\s,]+(\d{1,5})\b/);
@@ -74,7 +83,8 @@ async function usig(q) {
   } catch { return []; }
 }
 
-async function ubicar(e) {
+async function ubicar(e0) {
+  const e = { ...e0, localidad: limpiarLocalidad(e0.localidad), ciudad: limpiarLocalidad(e0.ciudad) };
   const p = partes(e.direccion);
   if (!p) return { motivo: 'sin altura' };
   const cp = parseInt(e.cp, 10) || 0;
