@@ -81,8 +81,13 @@ async function ubicar(e) {
   const esCaba = /capital|caba/i.test(`${e.ciudad} ${e.provincia}`) || (cp >= 1000 && cp < 1500);
   const zona = esCaba ? ', caba' : (e.localidad ? `, ${e.localidad}` : '');
 
-  let c = await usig(`${p.calle} ${p.altura}${zona}`);
-  if (!c.length) c = await usig(`${p.calle.replace(TITULOS, '')} ${p.altura}${esCaba ? ', caba' : ''}`);
+  // intentos: como viene → sin títulos ni iniciales sueltas ("Martin j Haedo") → con el partido (ciudad)
+  const limpia = p.calle.replace(TITULOS, '').replace(/\b[a-zA-Z]\.?(?=\s)/g, ' ').replace(/\s+/g, ' ').trim();
+  const intentos = [`${p.calle} ${p.altura}${zona}`, `${limpia} ${p.altura}${zona}`];
+  if (!esCaba && e.ciudad && norm(e.ciudad) !== norm(e.localidad)) intentos.push(`${limpia} ${p.altura}, ${e.ciudad}`);
+  if (esCaba) intentos.push(`${limpia} ${p.altura}, caba`);
+  let c = [];
+  for (const q of [...new Set(intentos)]) { c = await usig(q); if (c.length) break; }
 
   // misma altura exacta
   c = c.filter((x) => x.tipo === 'calle_altura' && +x.altura === p.altura && x.coordenadas);
