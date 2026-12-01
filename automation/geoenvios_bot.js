@@ -62,7 +62,7 @@ const TITULOS = /\b(presidente|pres|pte|general|gral|teniente|tte|coronel|cnel|d
 function limpiarLocalidad(l) {
   let s = (l || '').toString().replace(/^null$/i, '');
   s = s.replace(/^\s*-?\s*CP\s*\d*\s*-\s*/i, '').replace(/,?\s*(buenos aires|bs\.? ?as\.?|provincia de buenos aires)\s*$/i, '');
-  return s.replace(/\s*-\s*bs\.?\s*as.*$/i, '').split(',')[0].trim();
+  return s.replace(/\s*-\s*(bs\.?\s*as.*)?$/i, '').split(',')[0].trim();
 }
 
 function partes(dir) {
