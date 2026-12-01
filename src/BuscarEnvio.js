@@ -119,7 +119,8 @@ const RELLENO = new Set(('envio envío prioritario express domicilio direccion d
 
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 // Vocales como comodín de una letra en un ilike: "martin" también encuentra "Martín" en la base.
-const comodin = (s) => encodeURIComponent(sinTildes(s).toLowerCase().replace(/[aeiou]/g, '_'));
+// La ñ se vuelve n con sinTildes, pero en la base está guardada como ñ: la n va como comodín para que matchee las dos.
+const comodin = (s) => encodeURIComponent(sinTildes(s).toLowerCase().replace(/[aeioun]/g, '_'));
 
 // "San Martín 487", "Av. Rivadavia 14048" → [{ calle: 'martin', altura: '487' }]: la última palabra
 // antes de un número de 1 a 5 cifras. También las calles numeradas de La Plata ("Calle 50 2309").
@@ -218,7 +219,7 @@ async function buscar(texto) {
     // Regex (imatch) y no ilike: la altura tiene que ser un número entero ("Catalina 5" no puede
     // traer "Catalina 1500"), y entre la calle y la altura no puede haber otros números.
     const or = calles.map(({ calle, altura }) => {
-      const nombre = /^\d+$/.test(calle) ? `\\y${calle}` : sinTildes(calle).toLowerCase().replace(/[aeiou]/g, '.');
+      const nombre = /^\d+$/.test(calle) ? `\\y${calle}` : sinTildes(calle).toLowerCase().replace(/[aeiou]/g, '.').replace(/n/g, '[nñ]');
       return `direccion.imatch.${encodeURIComponent(`${nombre}[^0-9]*\\y${altura}\\y`)}`;
     }).join(',');
     const base = `envios_busqueda?or=(${or})&select=${COLS}&limit=20`;
