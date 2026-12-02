@@ -141,7 +141,8 @@ async function country(e, cp) {
   const texto = `${e.direccion} ${e.localidad} ${e.ciudad}`;
   if (!PISTA_COUNTRY.test(texto)) return null;
   const m = texto.match(BARRIO);
-  const nombres = [...new Set([m && m[1], limpiarNombre(e.localidad), limpiarNombre(e.direccion.replace(/\d.*$/, ''))]
+  const esClub = /club de campo|country/i.test(texto);
+  const nombres = [...new Set([m && m[1], limpiarNombre(e.localidad)]
     .map((x) => (x || '').trim()).filter((x) => x.length >= 4 && !/^(calle|av|avenida|ruta|camino)\b/i.test(x)))];
   const k = CP[String(cp)];
   for (const nombre of nombres) {
@@ -150,7 +151,8 @@ async function country(e, cp) {
       const r = await nominatim(q);
       // el nombre tiene que estar en el resultado y el punto dentro del CP
       const ok = r.filter((x) => norm(x.display_name).includes(norm(nombre)) &&
-        (!k || km(k[0], k[1], +x.lat, +x.lon) <= Math.max(k[2] * 2.5, 6)));
+        (!esClub || /club|country/i.test(x.display_name)) &&                 // "Club de campo San Diego" ≠ cualquier "San Diego"
+        (!k || km(k[0], k[1], +x.lat, +x.lon) <= Math.max(k[2] * 2, 5)));
       const unicos = [...new Map(ok.map((x) => [`${(+x.lat).toFixed(2)},${(+x.lon).toFixed(2)}`, x])).values()];
       if (unicos.length === 1) {
         const x = unicos[0];
