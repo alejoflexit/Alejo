@@ -68,6 +68,11 @@ function limpiarLocalidad(l) {
 function partes(dir) {
   let s = (dir || '').split(/\s\/\s|referencia:|entre:|\(/i)[0];   // saca notas pegadas
   s = s.replace(/^\s*calle\s+/i, '');                               // "Calle Chacabuco 2271"
+  s = s.replace(/\b(nro\.?|n[°º]\.?)\s*/gi, ' ');                     // "Calle 6 nro 1344", "66 Nº2554"
+  s = s.replace(/\b(e\/|entre|e)\s*\d+\w*\s*(y|e)\s*\d+\w*/gi, ' ').replace(/\s+/g, ' ').trim(); // "48 e/1 y 2 319"
+  // calles numeradas (La Plata, conurbano): "50 838", "Diagonal 74 1150", "15 Bis 4144"
+  const num = s.match(/^(?:(diagonal|diag\.?|dg\.?|av\.?|avenida)\s+)?(\d{1,3}(?:\s*bis)?)\s+(\d{1,5})\b/i);
+  if (num) return { calle: `${num[1] ? (/^d/i.test(num[1]) ? 'diagonal ' : 'avenida ') : 'calle '}${num[2]}`, altura: +num[3] };
   s = s.replace(/\s*,\s*(?=\d)/g, ' ').trim();                       // "Mansilla, 2935"
   const adelante = s.match(/^(\d+)\s+(.+)$/);                     // "2751 Scalabrini Ortiz"
   if (adelante) s = `${adelante[2]} ${adelante[1]}`;
@@ -87,18 +92,75 @@ const CP = JSON.parse(require('fs').readFileSync(require('path').join(__dirname,
 const km = (a, b, c, d) => 111.32 * Math.hypot(a - c, (b - d) * Math.cos((a * Math.PI) / 180));
 function porCP(cp, cands) {
   const k = CP[String(cp)];
-  if (!k || !cands.length || k[2] > 5 || k[3] < 5) return null;           // CP sin datos confiables
+  if (!k || !cands.length || k[2] > 8 || k[3] < 5) return null;           // CP sin datos confiables
   const radio = Math.max(k[2] * 1.5, 1.5);
   const d = cands.map((x) => ({ x, d: km(k[0], k[1], +x.coordenadas.y, +x.coordenadas.x) })).sort((a, b) => a.d - b.d);
   if (d[0].d > radio) return null;
-  if (d[1] && d[1].d < Math.max(radio * 2, 3)) return null;                // la segunda también queda cerca: no arriesgar
+  if (d[1] && (d[1].d < radio || d[1].d < d[0].d * 3 + 2)) return null;  // la segunda también queda cerca: no arriesgar
   return d[0].x;
+}
+
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Georreferenciador nacional (datos.gob.ar): cubre La Plata y las calles numeradas del conurbano.
+async function georef(calle, altura, e) {
+  const u = new URL('https://apis.datos.gob.ar/georef/api/direcciones');
+  u.searchParams.set('direccion', `${calle} ${altura}`);
+  u.searchParams.set('provincia', 'buenos aires');
+  u.searchParams.set('max', '20');
+  try {
+    const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
+    const j = await r.json();
+    return (j.direcciones || []).filter((x) => x.ubicacion && x.ubicacion.lat != null && +x.altura?.valor === +altura)
+      .map((x) => ({
+        direccion: x.nomenclatura,
+        nombre_calle: x.calle?.nombre || '',
+        nombre_localidad: x.localidad_censal?.nombre || '',
+        nombre_partido: x.departamento?.nombre || '',
+        cod_partido: 'gba',
+        coordenadas: { x: x.ubicacion.lon, y: x.ubicacion.lat },
+      }));
+  } catch { return []; }
+}
+
+// Countries / barrios cerrados: nombre del barrio → punto del barrio en OpenStreetMap (1 consulta por segundo).
+const BARRIO = /\b(?:barrio(?: privado| cerrado)?|country(?: club)?|club de campo|b[°º]|cc)\s+([a-záéíóúñ' ]{3,40}?)(?=\s*(?:,|\.|-|\blote\b|\blt\b|\bmanz|\buf\b|\bav\b|\bavenida\b|\bcalle\b|\bruta\b|\bcamino\b|\bkm\b|\bentrada\b|\d|$))/i;
+async function nominatim(q) {
+  await dormir(1100);
+  const u = `https://nominatim.openstreetmap.org/search?format=json&limit=3&countrycodes=ar&q=${encodeURIComponent(q)}`;
+  try {
+    const r = await fetch(u, { headers: { 'User-Agent': 'flexit-geoenvios-bot/1.0 (logistica Flexit)' }, signal: AbortSignal.timeout(15000) });
+    return (await r.json()).filter((x) => /residential|neighbourhood|administrative|golf_course|suburb|hamlet|village/.test(x.type));
+  } catch { return []; }
+}
+async function country(e, cp) {
+  const texto = `${e.direccion} ${e.localidad} ${e.ciudad}`;
+  const m = texto.match(BARRIO);
+  if (!m) return null;
+  const nombre = m[1].trim();
+  const zona = [e.localidad, e.ciudad].filter((z) => z && norm(z) !== norm(nombre)).join(', ');
+  const r = await nominatim(`${m[0].trim()}, ${zona}`);
+  const k = CP[String(cp)];
+  // el nombre tiene que estar en el resultado y el punto dentro del CP
+  const ok = r.filter((x) => norm(x.display_name).includes(norm(nombre)) &&
+    (!k || km(k[0], k[1], +x.lat, +x.lon) <= Math.max(k[2] * 2.5, 6)));
+  const unicos = [...new Map(ok.map((x) => [`${(+x.lat).toFixed(3)},${(+x.lon).toFixed(3)}`, x])).values()];
+  if (unicos.length !== 1) return null;
+  const x = unicos[0];
+  return { lat: +x.lat, lng: +x.lon, match: `${x.display_name.split(',').slice(0, 3).join(',')} (barrio)` };
+}
+
+// "Barrio Valle Claro Av Alvear 801 lote 145" → "Av Alvear 801" (la dirección de la entrada)
+function sinLote(dir) {
+  return (dir || '').replace(BARRIO, ' ').replace(/\b(lote|lt|manz(ana)?|mz|uf|casa|parcela)\.?\s*\d+\w*/gi, ' ').replace(/\s+/g, ' ').trim();
 }
 
 async function ubicar(e0) {
   const e = { ...e0, localidad: limpiarLocalidad(e0.localidad), ciudad: limpiarLocalidad(e0.ciudad) };
-  const p = partes(e.direccion);
-  if (!p) return { motivo: 'sin altura' };
+  const cp0 = parseInt(e0.cp, 10) || 0;
+  let p = partes(e.direccion);
+  if (BARRIO.test(e.direccion) || /\b(lote|lt|manz|uf)\b/i.test(e.direccion)) p = partes(sinLote(e.direccion)) || p;
+  if (!p) return (await country(e, cp0)) || { motivo: 'sin altura' };
   const cp = parseInt(e.cp, 10) || 0;
   const esCaba = /capital|caba/i.test(`${e.ciudad} ${e.provincia}`) || (cp >= 1000 && cp < 1500);
   const zona = esCaba ? ', caba' : (e.localidad ? `, ${e.localidad}` : '');
@@ -130,6 +192,17 @@ async function ubicar(e0) {
   // Desempate por CP: ambigua ("San Martín 665" vs "Escalada de San Martín 665") o la localidad no sirvió.
   // Solo si UNA candidata cae cerca del centro del CP y las demás quedan lejos.
   if (!u) u = porCP(cp, [...new Map(porCalle.map((x) => [`${x.coordenadas.x},${x.coordenadas.y}`, x])).values()]);
+  // Respaldo fuera de CABA: georreferenciador nacional (La Plata, calles numeradas), mismo filtro de calle + CP
+  if (!u && !esCaba) {
+    let g = await georef(p.calle.replace(/^\s*(calle|av\.?|avenida|diagonal|dg\.?)\s+/i, (m) => (/diag|dg/i.test(m) ? 'diagonal ' : '')), p.altura, e);
+    const nums = (norm(p.calle).match(/\b\d+\b/g) || []);
+    g = g.filter((x) => nums.every((n) => norm(x.nombre_calle).split(' ').includes(n)));   // "Diagonal 74" ≠ "Diagonal 73"
+    g = g.filter((x) => palabras.length ? palabras.every((w) => norm(x.nombre_calle).split(' ').some((z) => z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5)))))
+      : norm(x.nombre_calle).replace(/^(calle|diagonal) /, '') === norm(p.calle).replace(/^(calle|diagonal) /, ''));
+    u = porCP(cp, [...new Map(g.map((x) => [`${(+x.coordenadas.x).toFixed(5)},${(+x.coordenadas.y).toFixed(5)}`, x])).values()]);
+    if (u) u = { ...u, direccion: `${u.direccion} (georef)` };
+  }
+  if (!u) { const c2 = await country(e, cp0); if (c2) return c2; }
   if (!u) return { motivo: unicos.length > 1 ? 'ambigua' : 'no encontrada' };
   return { lat: +u.coordenadas.y, lng: +u.coordenadas.x, match: u.direccion };
 }
