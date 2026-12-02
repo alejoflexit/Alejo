@@ -133,21 +133,33 @@ async function nominatim(q) {
     return (await r.json()).filter((x) => /residential|neighbourhood|administrative|golf_course|suburb|hamlet|village/.test(x.type));
   } catch { return []; }
 }
+const PISTA_COUNTRY = /\b(barrio|country|club de campo|club|fincas|golf|chacras|estancias|haras|lote|lt\d|manz|nordelta|santa clara|tipas|el portal|troncos)\b/i;
+const limpiarNombre = (t) => (t || '').replace(/\b(barrio( privado| cerrado)?|country club|country|club de campo|cc)\b/gi, ' ')
+  .replace(/\b(lote|lt|manz(ana)?|mz|uf|casa|parcela|golf)\b\.?\s*\w*\d+\w*/gi, ' ').replace(/\b[lL]\d+\b/g, ' ')
+  .split(/[,.\-\/]/)[0].replace(/\s+/g, ' ').trim();
 async function country(e, cp) {
   const texto = `${e.direccion} ${e.localidad} ${e.ciudad}`;
+  if (!PISTA_COUNTRY.test(texto)) return null;
   const m = texto.match(BARRIO);
-  if (!m) return null;
-  const nombre = m[1].trim();
-  const zona = [e.localidad, e.ciudad].filter((z) => z && norm(z) !== norm(nombre)).join(', ');
-  const r = await nominatim(`${m[0].trim()}, ${zona}`);
+  const nombres = [...new Set([m && m[1], limpiarNombre(e.localidad), limpiarNombre(e.direccion.replace(/\d.*$/, ''))]
+    .map((x) => (x || '').trim()).filter((x) => x.length >= 4 && !/^(calle|av|avenida|ruta|camino)\b/i.test(x)))];
   const k = CP[String(cp)];
-  // el nombre tiene que estar en el resultado y el punto dentro del CP
-  const ok = r.filter((x) => norm(x.display_name).includes(norm(nombre)) &&
-    (!k || km(k[0], k[1], +x.lat, +x.lon) <= Math.max(k[2] * 2.5, 6)));
-  const unicos = [...new Map(ok.map((x) => [`${(+x.lat).toFixed(3)},${(+x.lon).toFixed(3)}`, x])).values()];
-  if (unicos.length !== 1) return null;
-  const x = unicos[0];
-  return { lat: +x.lat, lng: +x.lon, match: `${x.display_name.split(',').slice(0, 3).join(',')} (barrio)` };
+  for (const nombre of nombres) {
+    const ciudad = [e.ciudad, e.localidad].map(limpiarNombre).find((z) => z && !norm(z).includes(norm(nombre)) && !norm(nombre).includes(norm(z))) || '';
+    for (const q of [`barrio ${nombre}${ciudad ? `, ${ciudad}` : ''}`, `${nombre}${ciudad ? `, ${ciudad}` : ''}`]) {
+      const r = await nominatim(q);
+      // el nombre tiene que estar en el resultado y el punto dentro del CP
+      const ok = r.filter((x) => norm(x.display_name).includes(norm(nombre)) &&
+        (!k || km(k[0], k[1], +x.lat, +x.lon) <= Math.max(k[2] * 2.5, 6)));
+      const unicos = [...new Map(ok.map((x) => [`${(+x.lat).toFixed(2)},${(+x.lon).toFixed(2)}`, x])).values()];
+      if (unicos.length === 1) {
+        const x = unicos[0];
+        return { lat: +x.lat, lng: +x.lon, match: `${x.display_name.split(',').slice(0, 3).join(',')} (barrio)` };
+      }
+      if (unicos.length > 1) break;   // varios barrios con ese nombre en la zona: no arriesgar
+    }
+  }
+  return null;
 }
 
 // "Barrio Valle Claro Av Alvear 801 lote 145" → "Av Alvear 801" (la dirección de la entrada)
