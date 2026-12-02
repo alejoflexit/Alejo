@@ -67,6 +67,12 @@ function limpiarLocalidad(l) {
 
 function partes(dir) {
   let s = (dir || '').split(/\s\/\s|referencia:|entre:|\(/i)[0];   // saca notas pegadas
+  // Excel convierte "25 de Mayo" en fecha: "46167 359 16" → "25 de Mayo 359"
+  s = s.replace(/^\s*(4\d{4})\b/, (m, n) => {
+    const f = new Date(Date.UTC(1899, 11, 30) + (+n) * 864e5);
+    const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    return `${f.getUTCDate()} de ${MES[f.getUTCMonth()]}`;
+  });
   s = s.replace(/^\s*calle\s+/i, '');                               // "Calle Chacabuco 2271"
   s = s.replace(/\b(nro\.?|n[°º]\.?)\s*/gi, ' ');                     // "Calle 6 nro 1344", "66 Nº2554"
   s = s.replace(/\b(e\/|entre|e)\s*\d+\w*\s*(y|e)\s*\d+\w*/gi, ' ').replace(/\s+/g, ' ').trim(); // "48 e/1 y 2 319"
