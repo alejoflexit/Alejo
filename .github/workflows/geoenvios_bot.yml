@@ -25,7 +25,7 @@ jobs:
     # del sync solo tomamos los disparos del VPS (cada 30 min), no los de cada 5 min del ingreso
     if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,5 +36,5 @@ jobs:
           LIGHTDATA_USER: ${{ secrets.LIGHTDATA_USER }}
           LIGHTDATA_PASSWORD: ${{ secrets.LIGHTDATA_PASSWORD }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
-          MAX_GUARDAR: '200'
+          MAX_GUARDAR: '1000'
         run: node automation/geoenvios_bot.js
