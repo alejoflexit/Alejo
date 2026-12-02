@@ -80,7 +80,7 @@ function partes(dir) {
   const num = s.match(/^(?:(diagonal|diag\.?|dg\.?|av\.?|avenida)\s+)?(\d{1,3}(?:\s*bis)?)\s+(\d{1,5})\b/i);
   if (num) return { calle: `${num[1] ? (/^d/i.test(num[1]) ? 'diagonal ' : 'avenida ') : 'calle '}${num[2]}`, altura: +num[3] };
   s = s.replace(/\s*,\s*(?=\d)/g, ' ').trim();                       // "Mansilla, 2935"
-  const adelante = s.match(/^(\d+)\s+(.+)$/);                     // "2751 Scalabrini Ortiz"
+  const adelante = s.match(/^(\d+)\s+(?!de\s)(.+)$/i);                // no tocar "25 de Mayo 359", "9 de Julio 1841"                     // "2751 Scalabrini Ortiz"
   if (adelante) s = `${adelante[2]} ${adelante[1]}`;
   const m = s.match(/^(.*?)[\s,]+(\d{1,5})\b/);
   return m ? { calle: m[1], altura: +m[2] } : null;
