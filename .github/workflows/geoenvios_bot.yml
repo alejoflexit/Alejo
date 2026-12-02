@@ -2,6 +2,11 @@ name: Bot GeoEnvíos
 
 # Cada hora de 8 a 20 (hora Argentina = UTC-3), todos los días.
 on:
+  # Lo dispara el VPS de forma confiable: cuando termina cada sync de envíos (:00 y :30) arranca el bot.
+  # El cron de GitHub queda de respaldo (GitHub a veces saltea corridas programadas).
+  workflow_run:
+    workflows: ['Sync Envios Agente WhatsApp']
+    types: [completed]
   schedule:
     - cron: '7 11-23 * * *'
   workflow_dispatch:
@@ -17,6 +22,8 @@ concurrency:
 
 jobs:
   geo:
+    # del sync solo tomamos los disparos del VPS (cada 30 min), no los de cada 5 min del ingreso
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -28,6 +35,6 @@ jobs:
         env:
           LIGHTDATA_USER: ${{ secrets.LIGHTDATA_USER }}
           LIGHTDATA_PASSWORD: ${{ secrets.LIGHTDATA_PASSWORD }}
-          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
           MAX_GUARDAR: '200'
         run: node automation/geoenvios_bot.js
