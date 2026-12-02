@@ -130,7 +130,7 @@ async function nominatim(q) {
   const u = `https://nominatim.openstreetmap.org/search?format=json&limit=3&countrycodes=ar&q=${encodeURIComponent(q)}`;
   try {
     const r = await fetch(u, { headers: { 'User-Agent': 'flexit-geoenvios-bot/1.0 (logistica Flexit)' }, signal: AbortSignal.timeout(15000) });
-    return (await r.json()).filter((x) => /residential|neighbourhood|administrative|golf_course|suburb|hamlet|village/.test(x.type));
+    return (await r.json()).filter((x) => /residential|neighbourhood|golf_course/.test(x.type));
   } catch { return []; }
 }
 const PISTA_COUNTRY = /\b(barrio|country|club de campo|club|fincas|golf|chacras|estancias|haras|lote|lt\d|manz|nordelta|santa clara|tipas|el portal|troncos)\b/i;
