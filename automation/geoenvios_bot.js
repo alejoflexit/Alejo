@@ -83,6 +83,18 @@ async function usig(q) {
   } catch { return []; }
 }
 
+const CP = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'cp_centros.json'), 'utf8'));
+const km = (a, b, c, d) => 111.32 * Math.hypot(a - c, (b - d) * Math.cos((a * Math.PI) / 180));
+function porCP(cp, cands) {
+  const k = CP[String(cp)];
+  if (!k || !cands.length || k[2] > 5 || k[3] < 5) return null;           // CP sin datos confiables
+  const radio = Math.max(k[2] * 1.5, 1.5);
+  const d = cands.map((x) => ({ x, d: km(k[0], k[1], +x.coordenadas.y, +x.coordenadas.x) })).sort((a, b) => a.d - b.d);
+  if (d[0].d > radio) return null;
+  if (d[1] && d[1].d < Math.max(radio * 2, 3)) return null;                // la segunda también queda cerca: no arriesgar
+  return d[0].x;
+}
+
 async function ubicar(e0) {
   const e = { ...e0, localidad: limpiarLocalidad(e0.localidad), ciudad: limpiarLocalidad(e0.ciudad) };
   const p = partes(e.direccion);
@@ -105,6 +117,7 @@ async function ubicar(e0) {
   const palabras = norm(p.calle).replace(RELLENO, ' ').split(' ').filter((w) => w.length > 2);
   c = c.filter((x) => palabras.length && palabras.every((w) =>
     norm(x.nombre_calle).split(' ').some((z) => z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5))))));
+  const porCalle = esCaba ? c.filter((x) => x.cod_partido === 'caba') : c.filter((x) => x.cod_partido !== 'caba');
   // misma localidad / partido
   if (esCaba) c = c.filter((x) => x.cod_partido === 'caba');
   else {
@@ -113,8 +126,11 @@ async function ubicar(e0) {
       (L.includes(norm(x.nombre_localidad)) || L.includes(norm(x.nombre_partido))));
   }
   const unicos = [...new Map(c.map((x) => [`${x.coordenadas.x},${x.coordenadas.y}`, x])).values()];
-  if (unicos.length !== 1) return { motivo: unicos.length ? 'ambigua' : 'no encontrada' };
-  const u = unicos[0];
+  let u = unicos.length === 1 ? unicos[0] : null;
+  // Desempate por CP: ambigua ("San Martín 665" vs "Escalada de San Martín 665") o la localidad no sirvió.
+  // Solo si UNA candidata cae cerca del centro del CP y las demás quedan lejos.
+  if (!u) u = porCP(cp, [...new Map(porCalle.map((x) => [`${x.coordenadas.x},${x.coordenadas.y}`, x])).values()]);
+  if (!u) return { motivo: unicos.length > 1 ? 'ambigua' : 'no encontrada' };
   return { lat: +u.coordenadas.y, lng: +u.coordenadas.x, match: u.direccion };
 }
 
