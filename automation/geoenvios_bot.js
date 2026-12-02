@@ -80,6 +80,17 @@ function partes(dir) {
   return m ? { calle: m[1], altura: +m[2] } : null;
 }
 
+// Distancia de edición chica: "griesson" ≈ "grierson", "cossettini" ≈ "cossenttini"
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const palabraOk = (w, nombre) => norm(nombre).split(' ').some((z) =>
+  z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5))) || (w.length >= 6 && z.length >= 6 && lev(w, z) <= 2));
+
 async function usig(q) {
   const u = `https://servicios.usig.buenosaires.gob.ar/normalizar/?direccion=${encodeURIComponent(q)}&geocodificar=true&srid=4326&maxOptions=10`;
   try {
@@ -103,10 +114,10 @@ function porCP(cp, cands) {
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Georreferenciador nacional (datos.gob.ar): cubre La Plata y las calles numeradas del conurbano.
-async function georef(calle, altura, e) {
+async function georef(calle, altura, provincia = 'buenos aires') {
   const u = new URL('https://apis.datos.gob.ar/georef/api/direcciones');
   u.searchParams.set('direccion', `${calle} ${altura}`);
-  u.searchParams.set('provincia', 'buenos aires');
+  u.searchParams.set('provincia', provincia);
   u.searchParams.set('max', '20');
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
@@ -191,8 +202,7 @@ async function ubicar(e0) {
   c = c.filter((x) => x.tipo === 'calle_altura' && +x.altura === p.altura && x.coordenadas);
   // todas las palabras importantes de la calle tienen que estar en el resultado
   const palabras = norm(p.calle).replace(RELLENO, ' ').split(' ').filter((w) => w.length > 2);
-  c = c.filter((x) => palabras.length && palabras.every((w) =>
-    norm(x.nombre_calle).split(' ').some((z) => z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5))))));
+  c = c.filter((x) => palabras.length && palabras.every((w) => palabraOk(w, x.nombre_calle)));
   const porCalle = esCaba ? c.filter((x) => x.cod_partido === 'caba') : c.filter((x) => x.cod_partido !== 'caba');
   // misma localidad / partido
   if (esCaba) c = c.filter((x) => x.cod_partido === 'caba');
@@ -207,13 +217,14 @@ async function ubicar(e0) {
   // Solo si UNA candidata cae cerca del centro del CP y las demás quedan lejos.
   if (!u) u = porCP(cp, [...new Map(porCalle.map((x) => [`${x.coordenadas.x},${x.coordenadas.y}`, x])).values()]);
   // Respaldo fuera de CABA: georreferenciador nacional (La Plata, calles numeradas), mismo filtro de calle + CP
-  if (!u && !esCaba) {
-    let g = await georef(p.calle.replace(/^\s*(calle|av\.?|avenida|diagonal|dg\.?)\s+/i, (m) => (/diag|dg/i.test(m) ? 'diagonal ' : '')), p.altura, e);
+  if (!u) {
+    let g = await georef(p.calle.replace(/^\s*(calle|av\.?|avenida|diagonal|dg\.?)\s+/i, (m) => (/diag|dg/i.test(m) ? 'diagonal ' : '')), p.altura, esCaba ? 'caba' : 'buenos aires');
     const nums = (norm(p.calle).match(/\b\d+\b/g) || []);
     g = g.filter((x) => nums.every((n) => norm(x.nombre_calle).split(' ').includes(n)));   // "Diagonal 74" ≠ "Diagonal 73"
-    g = g.filter((x) => palabras.length ? palabras.every((w) => norm(x.nombre_calle).split(' ').some((z) => z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5)))))
+    g = g.filter((x) => palabras.length ? palabras.every((w) => palabraOk(w, x.nombre_calle))
       : norm(x.nombre_calle).replace(/^(calle|diagonal) /, '') === norm(p.calle).replace(/^(calle|diagonal) /, ''));
-    u = porCP(cp, [...new Map(g.map((x) => [`${(+x.coordenadas.x).toFixed(5)},${(+x.coordenadas.y).toFixed(5)}`, x])).values()]);
+    const gu = [...new Map(g.map((x) => [`${(+x.coordenadas.x).toFixed(4)},${(+x.coordenadas.y).toFixed(4)}`, x])).values()];
+    u = (esCaba && gu.length === 1) ? gu[0] : porCP(cp, gu);   // en CABA una sola coincidencia alcanza; afuera, que caiga en el CP
     if (u) u = { ...u, direccion: `${u.direccion} (georef)` };
   }
   if (!u) { const c2 = await country(e, cp0); if (c2) return c2; }
