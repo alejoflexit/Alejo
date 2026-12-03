@@ -38,3 +38,11 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
           MAX_GUARDAR: '1000'
         run: node automation/geoenvios_bot.js
+      - name: Lista para hacer a mano
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoenvios-a-mano
+          path: geoenvios_a_mano.csv
+          retention-days: 7
+          if-no-files-found: ignore

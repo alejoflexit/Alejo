@@ -246,6 +246,31 @@ async function ubicar(e0) {
   return { lat: +u.coordenadas.y, lng: +u.coordenadas.x, match: u.direccion };
 }
 
+// ---------- lista "para hacer a mano" ----------
+const CLIENTES = (() => { try { return JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'geoenvios_clientes.json'), 'utf8')); } catch { return {}; } })();
+function fichaDudoso(e, motivo) {
+  const dir = (e.direccion || '').trim();
+  const cpTxt = String(e.cp || '').trim();
+  const cpN = parseInt(cpTxt.replace(/^[A-Z]/i, ''), 10) || 0;
+  const texto = `${dir} ${e.localidad || ''} ${e.ciudad || ''}`;
+  let cat, accion;
+  if (!dir || /^-?987@$/.test(dir) || motivo === 'sin altura' || !/\d/.test(dir.replace(/[^\d\s]/g, ''))) {
+    cat = 'Sin dirección o sin altura'; accion = 'Pedirle al cliente la dirección completa (calle y número)';
+  } else if ((cpN >= 2000 && !(cpN >= 2800 && cpN <= 2816) && !(cpN >= 6700 && cpN <= 6708)) ||
+             (e.provincia && !/buenos|capital|caba|^b$|^c$/i.test(e.provincia))) {
+    cat = 'Interior'; accion = 'Confirmar si se reparte; si sí, cargar a mano';
+  } else if (PISTA_COUNTRY.test(texto)) {
+    cat = 'Country / barrio cerrado'; accion = 'Cargar a mano la entrada del barrio';
+  } else if (cpN >= 1894 && cpN <= 1931) {
+    cat = 'La Plata'; accion = 'Cargar a mano (calle numerada con varias opciones o sin CP)';
+  } else {
+    cat = 'AMBA - dirección que ningún mapa encuentra'; accion = 'Revisar con el cliente (calle/altura/localidad)';
+  }
+  return { tracking: e.tracking || '', cliente: CLIENTES[String(e.didCliente)] || `Cliente ${e.didCliente}`, direccion: dir,
+    localidad: e.localidad || '', ciudad: e.ciudad || '', cp: cpTxt, motivo, categoria: cat, accion };
+}
+const csv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
 // ---------- corrida ----------
 (async () => {
   if (!USER || !PASS) throw new Error('Faltan LIGHTDATA_USER / LIGHTDATA_PASS');
@@ -267,7 +292,7 @@ async function ubicar(e0) {
       for (const e of nuevos) {
         vistos.add(e.did);
         const u = await ubicar(e);
-        if (!u.lat) { dudosos.push(`${e.tracking}\t${e.direccion}\t${e.localidad || ''}\t${u.motivo}`); continue; }
+        if (!u.lat) { dudosos.push(fichaDudoso(e, u.motivo)); continue; }
         if (DRY) { console.log(`[seco] ${e.direccion} (${e.localidad}) → ${u.match}`); guardados++; continue; }
         const g = await guardar(e, u.lat, u.lng);
         if (g && g.estado) { guardados++; console.log(`✓ ${e.direccion} (${e.localidad}) → ${u.match}`); }
@@ -289,13 +314,18 @@ async function ubicar(e0) {
     for (const didcliente of clientes) await recorrer({ origen, didcliente });
   }
 
+  dudosos.sort((x, y) => x.categoria.localeCompare(y.categoria) || x.cliente.localeCompare(y.cliente));
   console.log('\n--- Para hacer a mano en GeoEnvíos ---');
-  dudosos.forEach((d) => console.log(d));
+  dudosos.forEach((d) => console.log([d.tracking, d.direccion, d.localidad, d.motivo].join('\t')));
+  const cols = ['categoria', 'cliente', 'tracking', 'direccion', 'localidad', 'ciudad', 'cp', 'motivo', 'accion'];
+  require('fs').writeFileSync('geoenvios_a_mano.csv', '\ufeff' + [cols.join(','), ...dudosos.map((d) => cols.map((c) => csv(d[c])).join(','))].join('\n'));
   const resumen = `GeoEnvíos: ${DRY ? 'se guardarían' : 'guardados'} ${guardados}, a mano ${dudosos.length}, fallas ${fallas} (pendientes al arrancar: ${totalInicial})`;
   console.log(`\n${resumen}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
+    const porCat = {};
+    dudosos.forEach((d) => { porCat[d.categoria] = (porCat[d.categoria] || 0) + 1; });
     require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-      `### ${resumen}\n\n| Tracking | Dirección | Localidad | Motivo |\n|---|---|---|---|\n${dudosos.map((d) => `| ${d.split('\t').join(' | ')} |`).join('\n')}\n`);
+      `### ${resumen}\n\n${Object.entries(porCat).map(([k, v]) => `- **${k}:** ${v}`).join('\n')}\n\nLista completa: artifact **geoenvios-a-mano** (CSV).\n`);
   }
   if (fallas > 0 && guardados === 0) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });
