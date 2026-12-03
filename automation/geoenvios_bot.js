@@ -95,7 +95,11 @@ function lev(a, b) {
   return d[a.length][b.length];
 }
 const palabraOk = (w, nombre) => norm(nombre).split(' ').some((z) =>
-  z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5))) || (w.length >= 6 && z.length >= 6 && lev(w, z) <= 2));
+  z === w || (w.length >= 5 && z.startsWith(w.slice(0, 5))) || (w.length >= 6 && z.length >= 6 && lev(w, z) <= 2)
+  || (z.length === 1 && z === w[0]));   // "Carlos Maria" = "CARLOS M." (inicial)
+// todas las palabras tienen que estar, y al menos 2 completas (la inicial sola no alcanza)
+const calleOk = (palabras, nombre) => palabras.length > 0 && palabras.every((w) => palabraOk(w, nombre)) &&
+  palabras.filter((w) => palabraOk(w, nombre.replace(/\b\w\b\.?/g, ' '))).length >= Math.min(2, palabras.length);
 
 async function usig(q) {
   const u = `https://servicios.usig.buenosaires.gob.ar/normalizar/?direccion=${encodeURIComponent(q)}&geocodificar=true&srid=4326&maxOptions=10`;
@@ -113,7 +117,8 @@ function porCP(cp, cands) {
   const radio = Math.max(k[2] * 1.5, 1.5);
   const d = cands.map((x) => ({ x, d: km(k[0], k[1], +x.coordenadas.y, +x.coordenadas.x) })).sort((a, b) => a.d - b.d);
   if (d[0].d > radio) return null;
-  if (d[1] && (d[1].d < radio || d[1].d < d[0].d * 3 + 2)) return null;  // la segunda también queda cerca: no arriesgar
+  // la segunda tiene que quedar claramente más lejos (CPs grandes como el 1900 de La Plata: 3 veces y +3 km)
+  if (d[1] && d[1].d < Math.max(d[0].d * 3, d[0].d + 3)) return null;
   return d[0].x;
 }
 
@@ -124,7 +129,7 @@ async function georef(calle, altura, provincia = 'buenos aires') {
   const u = new URL('https://apis.datos.gob.ar/georef/api/direcciones');
   u.searchParams.set('direccion', `${calle} ${altura}`);
   u.searchParams.set('provincia', provincia);
-  u.searchParams.set('max', '20');
+  u.searchParams.set('max', '100');
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
     const j = await r.json();
@@ -208,7 +213,7 @@ async function ubicar(e0) {
   c = c.filter((x) => x.tipo === 'calle_altura' && +x.altura === p.altura && x.coordenadas);
   // todas las palabras importantes de la calle tienen que estar en el resultado
   const palabras = norm(p.calle).replace(RELLENO, ' ').split(' ').filter((w) => w.length > 2);
-  c = c.filter((x) => palabras.length && palabras.every((w) => palabraOk(w, x.nombre_calle)));
+  c = c.filter((x) => calleOk(palabras, x.nombre_calle));
   const porCalle = esCaba ? c.filter((x) => x.cod_partido === 'caba') : c.filter((x) => x.cod_partido !== 'caba');
   // misma localidad / partido
   if (esCaba) c = c.filter((x) => x.cod_partido === 'caba');
@@ -227,7 +232,7 @@ async function ubicar(e0) {
     let g = await georef(p.calle.replace(/^\s*(calle|av\.?|avenida|diagonal|dg\.?)\s+/i, (m) => (/diag|dg/i.test(m) ? 'diagonal ' : '')), p.altura, esCaba ? 'caba' : 'buenos aires');
     const nums = (norm(p.calle).match(/\b\d+\b/g) || []);
     g = g.filter((x) => nums.every((n) => norm(x.nombre_calle).split(' ').includes(n)));   // "Diagonal 74" ≠ "Diagonal 73"
-    g = g.filter((x) => palabras.length ? palabras.every((w) => palabraOk(w, x.nombre_calle))
+    g = g.filter((x) => palabras.length ? calleOk(palabras, x.nombre_calle)
       : norm(x.nombre_calle).replace(/^(calle|diagonal) /, '') === norm(p.calle).replace(/^(calle|diagonal) /, ''));
     const gu = [...new Map(g.map((x) => [`${(+x.coordenadas.x).toFixed(4)},${(+x.coordenadas.y).toFixed(4)}`, x])).values()];
     u = (esCaba && gu.length === 1) ? gu[0] : porCP(cp, gu);   // en CABA una sola coincidencia alcanza; afuera, que caiga en el CP
