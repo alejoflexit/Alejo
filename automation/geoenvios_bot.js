@@ -206,6 +206,9 @@ async function ubicar(e0) {
   const intentos = [`${p.calle} ${p.altura}${zona}`, `${limpia} ${p.altura}${zona}`];
   if (!esCaba && e.ciudad && norm(e.ciudad) !== norm(e.localidad)) intentos.push(`${limpia} ${p.altura}, ${e.ciudad}`);
   if (esCaba) intentos.push(`${limpia} ${p.altura}, caba`);
+  // nombres largos ("Pasaje Carlos María Della Paolera"): probar con las 2 últimas palabras ("Della Paolera")
+  const ult = norm(limpia).replace(RELLENO, ' ').split(' ').filter((w) => w.length > 2);
+  if (ult.length >= 3) intentos.push(`${ult.slice(-2).join(' ')} ${p.altura}${zona}`);
   let c = [];
   for (const q of [...new Set(intentos)]) { c = await usig(q); if (c.length) break; }
 
