@@ -186,6 +186,24 @@ async function country(e, cp) {
   return null;
 }
 
+async function osmCasa(p, e, cp, palabras) {
+  const k = CP[String(cp)];
+  if (!k || !palabras.length) return null;                      // sin CP conocido no hay cómo controlar
+  const zona = [e.localidad, e.ciudad].map(limpiarLocalidad).filter(Boolean)[0] || '';
+  await dormir(1100);
+  const u = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&countrycodes=ar&q=${encodeURIComponent(`${p.calle} ${p.altura}${zona ? `, ${zona}` : ''}, Buenos Aires`)}`;
+  let r = [];
+  try {
+    r = await (await fetch(u, { headers: { 'User-Agent': 'flexit-geoenvios-bot/1.0 (logistica Flexit)' }, signal: AbortSignal.timeout(15000) })).json();
+  } catch { return null; }
+  const ok = r.filter((x) => x.address && String(x.address.house_number || '').trim() === String(p.altura) &&
+    calleOk(palabras, x.address.road || '') && km(k[0], k[1], +x.lat, +x.lon) <= Math.max(k[2] * 2, 4));
+  const unicos = [...new Map(ok.map((x) => [`${(+x.lat).toFixed(4)},${(+x.lon).toFixed(4)}`, x])).values()];
+  if (unicos.length !== 1) return null;
+  const x = unicos[0];
+  return { lat: +x.lat, lng: +x.lon, match: `${x.display_name.split(',').slice(0, 4).join(',')} (osm)` };
+}
+
 // "Barrio Valle Claro Av Alvear 801 lote 145" → "Av Alvear 801" (la dirección de la entrada)
 function sinLote(dir) {
   return (dir || '').replace(BARRIO, ' ').replace(/\b(lote|lt|manz(ana)?|mz|uf|casa|parcela)\.?\s*\d+\w*/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -242,6 +260,11 @@ async function ubicar(e0) {
     if (u) u = { ...u, direccion: `${u.direccion} (georef)` };
   }
   if (!u) { const c2 = await country(e, cp0); if (c2) return c2; }
+  // Último intento, solo AMBA: OpenStreetMap con el NÚMERO EXACTO y dentro del CP ("Blas Parera 51" → Florida)
+  if (!u && (cp0 < 2000 || (cp0 >= 2800 && cp0 <= 2816) || (cp0 >= 6700 && cp0 <= 6708))) {
+    const o = await osmCasa(p, e, cp0, palabras);
+    if (o) return o;
+  }
   if (!u) return { motivo: unicos.length > 1 ? 'ambigua' : 'no encontrada' };
   return { lat: +u.coordenadas.y, lng: +u.coordenadas.x, match: u.direccion };
 }
