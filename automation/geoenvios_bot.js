@@ -186,6 +186,41 @@ async function country(e, cp) {
   return null;
 }
 
+// Google Geocoding: solo si hay clave (secreto GOOGLE_MAPS_KEY). Cada envío se consulta UNA vez
+// (memoria en .geo_cache/google_intentados.json, que el workflow guarda entre corridas), para no gastar consultas.
+const GKEY = process.env.GOOGLE_MAPS_KEY || '';
+const GMEM = require('path').join(process.cwd(), '.geo_cache', 'google_intentados.json');
+const gIntentados = (() => { try { return new Set(JSON.parse(require('fs').readFileSync(GMEM, 'utf8'))); } catch { return new Set(); } })();
+let gConsultas = 0;
+function guardarMemoriaGoogle() {
+  try {
+    require('fs').mkdirSync(require('path').dirname(GMEM), { recursive: true });
+    require('fs').writeFileSync(GMEM, JSON.stringify([...gIntentados].slice(-20000)));
+  } catch {}
+}
+async function googleCasa(p, e, cp, palabras) {
+  const k = CP[String(cp)];
+  if (!GKEY || !k || !palabras.length || gIntentados.has(String(e.did))) return null;
+  gIntentados.add(String(e.did)); gConsultas++;
+  const zona = [e.localidad, e.ciudad].map(limpiarLocalidad).filter(Boolean)[0] || '';
+  const u = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+  u.searchParams.set('address', `${p.calle} ${p.altura}${zona ? `, ${zona}` : ''}, Buenos Aires, Argentina`);
+  u.searchParams.set('components', 'country:AR');
+  u.searchParams.set('language', 'es');
+  u.searchParams.set('key', GKEY);
+  let j;
+  try { j = await (await fetch(u, { signal: AbortSignal.timeout(15000) })).json(); } catch { return null; }
+  if (j.status !== 'OK') { if (j.status !== 'ZERO_RESULTS') console.log(`google: ${j.status} ${j.error_message || ''}`); return null; }
+  const comp = (r, t) => (r.address_components.find((c) => c.types.includes(t)) || {}).long_name || '';
+  const ok = j.results.filter((r) => !r.partial_match &&
+    r.types.some((t) => ['street_address', 'premise', 'subpremise'].includes(t)) &&
+    comp(r, 'street_number') === String(p.altura) && calleOk(palabras, comp(r, 'route')) &&
+    km(k[0], k[1], r.geometry.location.lat, r.geometry.location.lng) <= Math.max(k[2] * 2, 4));
+  if (ok.length !== 1) return null;
+  const r = ok[0];
+  return { lat: r.geometry.location.lat, lng: r.geometry.location.lng, match: `${r.formatted_address} (google)` };
+}
+
 async function osmCasa(p, e, cp, palabras) {
   const k = CP[String(cp)];
   if (!k || !palabras.length) return null;                      // sin CP conocido no hay cómo controlar
@@ -262,6 +297,8 @@ async function ubicar(e0) {
   if (!u) { const c2 = await country(e, cp0); if (c2) return c2; }
   // Último intento, solo AMBA: OpenStreetMap con el NÚMERO EXACTO y dentro del CP ("Blas Parera 51" → Florida)
   if (!u && (cp0 < 2000 || (cp0 >= 2800 && cp0 <= 2816) || (cp0 >= 6700 && cp0 <= 6708))) {
+    const g = await googleCasa(p, e, cp0, palabras);
+    if (g) return g;
     const o = await osmCasa(p, e, cp0, palabras);
     if (o) return o;
   }
@@ -345,7 +382,8 @@ const csv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   dudosos.forEach((d) => console.log('CSV|' + cols.map((c) => csv(d[c])).join(',')));
   console.log('::endgroup::');
   require('fs').writeFileSync('geoenvios_a_mano.csv', '\ufeff' + [cols.join(','), ...dudosos.map((d) => cols.map((c) => csv(d[c])).join(','))].join('\n'));
-  const resumen = `GeoEnvíos: ${DRY ? 'se guardarían' : 'guardados'} ${guardados}, a mano ${dudosos.length}, fallas ${fallas} (pendientes al arrancar: ${totalInicial})`;
+  if (!DRY) guardarMemoriaGoogle();
+  const resumen = `GeoEnvíos: ${DRY ? 'se guardarían' : 'guardados'} ${guardados}, a mano ${dudosos.length}, fallas ${fallas} (pendientes al arrancar: ${totalInicial})${GKEY ? `, consultas a Google ${gConsultas}` : ''}`;
   console.log(`\n${resumen}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const porCat = {};

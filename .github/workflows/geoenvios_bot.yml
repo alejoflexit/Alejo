@@ -31,9 +31,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Memoria de consultas a Google
+        uses: actions/cache@v4
+        with:
+          path: .geo_cache
+          key: geoenvios-google-${{ github.run_id }}
+          restore-keys: geoenvios-google-
       - name: Ubicar envíos sin coordenadas
         env:
           LIGHTDATA_USER: ${{ secrets.LIGHTDATA_USER }}
+          GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
           LIGHTDATA_PASSWORD: ${{ secrets.LIGHTDATA_PASSWORD }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
           MAX_GUARDAR: '1000'
