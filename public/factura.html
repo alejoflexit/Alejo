@@ -101,6 +101,8 @@ h1.sm{font-size:32px;line-height:1.1;margin-top:0}
 .inp{height:52px;border-radius:14px;border:1px solid var(--line);background:rgba(15,15,27,.6);color:var(--text);font-size:18px;padding:0 14px;width:100%;font-family:inherit}
 .sem{font-size:13px;color:var(--muted);margin-top:26px;text-transform:uppercase;letter-spacing:.08em}
 input[type=file]{display:none}
+body.soltando .card{outline:2px dashed var(--teal);outline-offset:6px}
+body.soltando .card::after{content:"Soltá el archivo acá";display:block;margin-top:14px;text-align:center;font-weight:700;color:var(--teal)}
 </style>
 </head>
 <body>
@@ -255,12 +257,29 @@ input[type=file]{display:none}
 
   function elegirArchivo(semana) { semanaSubiendo = semana; mensaje = ""; fileInput.value = ""; fileInput.click(); }
 
-  fileInput.addEventListener("change", function () {
-    var file = fileInput.files && fileInput.files[0];
+  fileInput.addEventListener("change", function () { procesarArchivo(fileInput.files && fileInput.files[0]); });
+
+  // Arrastrar el PDF (o la foto) sobre la página = lo mismo que tocar "Subir factura".
+  // Si hay más de una semana para subir, va a la primera que muestra la página.
+  var arrastrando = 0;
+  function puedeSoltar() { return !ocupado && !pendiente && !!app.querySelector("[data-subir]"); }
+  window.addEventListener("dragenter", function (e) { e.preventDefault(); if (!puedeSoltar()) return; arrastrando++; document.body.classList.add("soltando"); });
+  window.addEventListener("dragleave", function () { if (arrastrando > 0 && --arrastrando === 0) document.body.classList.remove("soltando"); });
+  window.addEventListener("dragover", function (e) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = puedeSoltar() ? "copy" : "none"; });
+  window.addEventListener("drop", function (e) {
+    e.preventDefault(); arrastrando = 0; document.body.classList.remove("soltando");
+    if (!puedeSoltar()) return;
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    semanaSubiendo = app.querySelector("[data-subir]").getAttribute("data-subir"); mensaje = "";
+    procesarArchivo(f);
+  });
+
+  function procesarArchivo(file) {
     if (!file) return;
     if (file.size > 15 * 1024 * 1024) { mensaje = "El archivo es muy pesado (máximo 15 MB)."; return render(); }
     var esPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-    if (!esPdf && !/^image\//.test(file.type)) { mensaje = "Tiene que ser un PDF o una foto."; return render(); }
+    if (!esPdf && !/^image\//.test(file.type)) { mensaje = "Tiene que ser el PDF de la factura."; return render(); }
     ocupado = true; render();
     (esPdf ? leerPdf(file) : Promise.resolve({ tipo: null, monto: null, nro: null, cuit: null })).then(function (leido) {
       ocupado = false;
@@ -269,7 +288,7 @@ input[type=file]{display:none}
       pendiente = { file: file, esPdf: esPdf, tipo: leido.tipo || sugerirTipo(), monto: leido.monto, leido: leido };
       render();
     });
-  });
+  }
 
   function semanaDe(lunes) { return (info.semanas || []).filter(function (s) { return s.semana === lunes; })[0]; }
   function diferencia(s) { return s && s.neto != null && s.monto != null ? Math.round(s.monto - s.neto) : null; }
@@ -356,13 +375,13 @@ input[type=file]{display:none}
     // subir
     var d = diferencia(s), dudoso = s.comprobantes.some(function (c) { return c.origen === "manual" || c.obs; });
     var aviso = "";
-    if (s.comprobantes.length && dudoso && d === 0) aviso = '<div class="aviso">Recibimos tu comprobante. Como es una foto o el CUIT no coincide, lo revisamos y te avisamos.</div>';
+    if (s.comprobantes.length && dudoso && d === 0) aviso = '<div class="aviso">Recibimos tu comprobante. Como no lo pudimos leer solo o el CUIT no coincide, lo revisamos y te avisamos.</div>';
     else if (s.comprobantes.length && d != null && d > 0) aviso = '<div class="aviso">Facturaste ' + money(s.neto) + ' y tu liquidación es ' + money(s.monto) + '. Te falta una <b>nota de débito por ' + money(d) + '</b>.</div>';
     else if (s.comprobantes.length && d != null && d < 0) aviso = '<div class="aviso">Facturaste ' + money(s.neto) + ' y tu liquidación es ' + money(s.monto) + '. Hacé una <b>nota de crédito por ' + money(-d) + '</b>.</div>';
     else if (s.comprobantes.length) aviso = '<div class="aviso">Recibimos el archivo pero no pudimos leer el importe. Lo revisamos y te avisamos.</div>';
     var txtBoton = !s.comprobantes.length ? "Subir factura" : d > 0 ? "Subir nota de débito" : d < 0 ? "Subir nota de crédito" : "Subir otro comprobante";
     return h + '<p class="hola" style="margin-top:6px">Tu monto es</p><p class="monto">' + money(s.monto) + '</p>' +
-      (!s.comprobantes.length ? '<p class="sub">Hacé la factura por este importe y subila acá (PDF o foto).</p>' : "") +
+      (!s.comprobantes.length ? '<p class="sub">Hacé la factura por este importe y subí acá el PDF que descargás de ARCA.</p>' : "") +
       aviso + listaComprobantes(s, true) +
       '<div class="acciones" style="grid-template-columns:1fr"><button class="btn btn-si" data-subir="' + s.semana + '">' + ICON.subir + txtBoton + '</button></div>';
   }
