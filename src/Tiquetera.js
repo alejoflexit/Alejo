@@ -152,7 +152,8 @@ function PanelEnvio({ caso }) {
             if (!out.historial) out.error = "LightData no devolvió historial para este envío.";
           } catch (e) { out.error = "No se pudo consultar LightData: " + e.message; }
         } else {
-          out.error = "Sin token del cliente (código " + (cod || "¿?") + ") — se muestra solo el estado de la caché.";
+          // Sin token del cliente no hay historial de estados. No se avisa (05/12/2026): es un dato técnico que el
+          // equipo no puede resolver y solo ensuciaba la ficha.
         }
       }
     } catch (e) { out.error = "Error consultando el envío: " + e.message; }
@@ -164,7 +165,11 @@ function PanelEnvio({ caso }) {
   useEffect(() => { if (!data && !cargando) consultar(); }, [data, cargando, consultar]);
 
   const e = data && data.envio;
-  const match = comoEncontro(caso, e);
+  const match0 = comoEncontro(caso, e);
+  // En el Buscador (05/12/2026): si buscaste una dirección o un nombre a mano, el aviso amarillo "por dirección o
+  // nombre" sobra. Se muestra solo si pegaste un mensaje largo o pusiste un número largo que no coincidió.
+  const msj = String(caso.mensaje || "");
+  const match = match0 && caso.buscador && match0.nivel === "medio" && msj.length <= 60 && !/[0-9]{6,}/.test(msj) ? null : match0;
 
   // QR de la etiqueta (el mismo que muestra el ícono QR del listado de LightData): para un envío
   // de ML es el QR de Mercado Libre (id + sender_id + hash_code); para el resto, el QR propio de
@@ -210,7 +215,7 @@ function PanelEnvio({ caso }) {
     <div>
       {cargando && !data && <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 13 }}>Consultando LightData…</div>}
       {match && <ChipMatch nivel={match.nivel} txt={match.txt} det={match.det} />}
-      {!match && data && <ChipMatch nivel="medio" txt="Envío guardado en el caso" det="Ya no está en la caché: se muestra lo que quedó registrado." />}
+      {!match && !e && data && <ChipMatch nivel="medio" txt="Envío guardado en el caso" det="Ya no está en la caché: se muestra lo que quedó registrado." />}
 
       <div style={S_SEC}>Envío {envioId}{e && e.origen ? <span style={{ marginLeft: 8, padding: "1px 7px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.15)", fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,0.6)", textTransform: "none", letterSpacing: 0 }}>{e.origen}</span> : null}</div>
       {e ? (<>

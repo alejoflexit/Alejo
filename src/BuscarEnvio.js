@@ -492,7 +492,7 @@ export default function BuscarEnvio({ inicial = '', verDevolucion = null }) {
             <button onClick={() => setElegido(null)} style={{ background: 'none', border: 'none', color: '#4A9EFF', cursor: 'pointer', fontSize: 13, padding: 0, marginBottom: 10 }}>{res.length === 1 ? '← Volver' : `← Ver los ${res.length} resultados`}</button>
           )}
           <DevolucionInfo did={elegido} verDevolucion={verDevolucion} />
-          <PanelEnvio caso={{ envio_id: elegido, mensaje: texto }} />
+          <PanelEnvio caso={{ envio_id: elegido, mensaje: texto, buscador: true }} />
         </div>
       )}
     </div>
