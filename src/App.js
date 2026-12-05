@@ -8,6 +8,7 @@ import { esDemoradoFlexit } from "./demoraTotalShared";
 import DemoraTotalCell from "./DemoraTotalCell";
 import HistorialLoader from "./HistorialLoader";
 import { FX_FONT } from "./theme";
+import { leerRecientes, escucharRecientes, textoCorto } from "./busquedasRecientes";
 // recharts (~700KB con sus dependencias) va en un chunk aparte: antes viajaba en el bundle principal y
 // demoraba la carga de TODAS las pantallas, aunque solo estos 3 gráficos de Métricas lo usan (09/11).
 const GraficoTendencia = lazy(() => import("./GraficosMetricas").then((m) => ({ default: m.GraficoTendencia })));
@@ -144,6 +145,7 @@ function VistaSkeleton() {
 
 // Ítems de la sidebar: filas planas; en hover solo cambian fondo y colores (sin reflujo)
 const NAV_CSS = `
+.fx-rec:hover,.fx-rec:focus-visible{background:rgba(255,255,255,0.07)!important;outline:none}
 .fx-nav{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:rgba(255,255,255,0.72);font-size:14px;font-weight:500;cursor:pointer;text-align:left;text-decoration:none;font-family:inherit;transition:background-color .1s,color .1s,border-color .1s}
 .fx-nav i{font-size:18px;color:rgba(255,255,255,0.5);transition:color .1s}
 @media (hover:hover){.fx-nav:hover{background:rgba(255,255,255,0.05);color:#fff}.fx-nav:hover i{color:#2EE6B6}}
@@ -185,6 +187,9 @@ const NAV_TITULO = { fontSize: 10, fontWeight: 600, color: "rgba(255,255,255,0.3
 
 function NavPanel({ seccion, go, onBuscar, onClose, logo, comBadge = 0 }) {
   const [q, setQ] = useState("");
+  const [abiertoRec, setAbiertoRec] = useState(false);
+  const [recientes, setRecientes] = useState(leerRecientes);
+  useEffect(() => escucharRecientes(() => setRecientes(leerRecientes())), []);
   const admin = !!(getSession() && esAdmin());
   const grupos = NAV_GRUPOS
     .map(g => ({ ...g, items: g.items.filter(it => (it.soloAdmin ? admin : true) && puedeVer(it.id)) }))
@@ -193,7 +198,9 @@ function NavPanel({ seccion, go, onBuscar, onClose, logo, comBadge = 0 }) {
     e.preventDefault();
     const t = q.trim();
     if (t && onBuscar) { onBuscar(t); setQ(""); } else go("envio");
+    setAbiertoRec(false);
   };
+  const recFiltradas = recientes.filter(x => !q.trim() || x.q.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6);
   return (
     <>
       <style>{NAV_CSS}</style>
@@ -202,10 +209,24 @@ function NavPanel({ seccion, go, onBuscar, onClose, logo, comBadge = 0 }) {
         <span style={{ fontSize: 15, fontWeight: 700, color: "#fff" }}>Flexit</span>
       </div>
       {puedeVer("envio") && (
-        <form onSubmit={buscar} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, border: `1px solid ${seccion === "envio" ? "rgba(46,230,182,0.45)" : "rgba(255,255,255,0.1)"}`, background: "rgba(0,0,0,0.2)", marginBottom: 4 }}>
+        <form onSubmit={buscar} style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 10, border: `1px solid ${seccion === "envio" ? "rgba(46,230,182,0.45)" : "rgba(255,255,255,0.1)"}`, background: "rgba(0,0,0,0.2)", marginBottom: 4 }}>
           <i className="ti ti-search" style={{ fontSize: 16, color: "rgba(255,255,255,0.5)" }} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar envío…" aria-label="Buscar envío por tracking, ID o venta"
+          <input value={q} onChange={(e) => { setQ(e.target.value); setAbiertoRec(true); }} placeholder="Buscar envío…" aria-label="Buscar envío por tracking, ID o venta"
+            onFocus={() => setAbiertoRec(true)} onBlur={() => setAbiertoRec(false)} onKeyDown={(e) => { if (e.key === "Escape") setAbiertoRec(false); }}
             style={{ flex: 1, minWidth: 0, background: "none", border: "none", outline: "none", color: "#fff", fontSize: 14, fontFamily: "inherit" }} />
+          {abiertoRec && recFiltradas.length > 0 && onBuscar && (
+            <div role="listbox" aria-label="Búsquedas recientes" onMouseDown={(e) => e.preventDefault()}
+              style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 50, padding: 4, borderRadius: 10, background: "#15172a", border: "1px solid rgba(255,255,255,0.12)", boxShadow: "0 12px 32px rgba(0,0,0,0.45)" }}>
+              <div style={{ fontSize: 10, fontWeight: 600, color: "rgba(255,255,255,0.35)", textTransform: "uppercase", letterSpacing: "0.08em", padding: "4px 8px 2px" }}>Recientes</div>
+              {recFiltradas.map(x => (
+                <button key={x.q} type="button" className="fx-rec" role="option" aria-selected="false" title={x.q} onClick={() => { onBuscar(x.q); setQ(""); setAbiertoRec(false); }}
+                  style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 8px", borderRadius: 7, border: "none", background: "none", color: "#fff", cursor: "pointer", fontFamily: "inherit" }}>
+                  <span style={{ display: "block", fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{textoCorto(x.q, 34)}</span>
+                  {x.detalle && <span style={{ display: "block", fontSize: 11, color: "rgba(255,255,255,0.45)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.detalle}</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </form>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

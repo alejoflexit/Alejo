@@ -8,6 +8,7 @@ import { getSession } from './auth';
 import { LoginFlexit } from './colectasShared';
 import { PanelEnvio, sbTiquetera as sb, numerosDelTexto, colorEstado } from './Tiquetera';
 import { soportaDictado, escuchar } from './dictadoShared';
+import { leerRecientes, guardarReciente, borrarRecientes, escucharRecientes, textoCorto, haceCuanto } from './busquedasRecientes';
 import { sbFetch } from './colectasShared';
 import { armarCaso, quienTrajo, MARCAS, LIMITE_CALLE, LIMITE_DEPOSITO, ubicacionDe } from './devolucionesShared';
 
@@ -329,6 +330,8 @@ export default function BuscarEnvio({ inicial = '', verDevolucion = null }) {
   const [via, setVia] = useState(null); // cómo se encontró: { via, abrir, sueltos }
   const [escuchando, setEscuchando] = useState(false);
   const [devs, setDevs] = useState(() => new Map()); // devoluciones de los resultados (para marcarlos en la lista)
+  const [recientes, setRecientes] = useState(leerRecientes);
+  useEffect(() => escucharRecientes(() => setRecientes(leerRecientes())), []);
   const cortarDictado = useRef(null);
   const puedeDictar = soportaDictado();
 
@@ -339,6 +342,8 @@ export default function BuscarEnvio({ inicial = '', verDevolucion = null }) {
     try {
       const r = await buscar(q);
       setRes(r.rows); setVia(r);
+      const p = r.rows[0];
+      guardarReciente(q, p ? [r.rows.length > 1 ? `${r.rows.length} resultados` : (p.nombre || p.razon_social), p.direccion].filter(Boolean).join(' · ') : 'sin resultados');
       devolucionesDe(r.rows.map((x) => x.id_interno)).then(setDevs).catch(() => setDevs(new Map()));
       if (r.rows.length && r.abrir) setElegido(r.rows[0].id_interno);
     } catch (e) { setErr('No se pudo buscar: ' + e.message); setRes(null); }
@@ -390,6 +395,27 @@ export default function BuscarEnvio({ inicial = '', verDevolucion = null }) {
         </div>
       </div>
       {err && <div style={{ color: '#F5C044', fontSize: 13, marginTop: 10 }}>{err}</div>}
+
+      {res === null && !busy && recientes.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>Búsquedas recientes</span>
+            <span style={{ flex: 1 }} />
+            <button type="button" onClick={borrarRecientes} style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', fontSize: 12, cursor: 'pointer' }}>Borrar</button>
+          </div>
+          {recientes.map((x) => (
+            <button key={x.q} type="button" onClick={() => { setTexto(x.q); correr(x.q); }} title={x.q}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '9px 12px', marginBottom: 4, borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.03)', color: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
+              <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>↺</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{textoCorto(x.q, 70)}</span>
+                {x.detalle && <span style={{ display: 'block', fontSize: 12, color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.detalle}</span>}
+              </span>
+              <span style={{ flexShrink: 0, fontSize: 12, color: 'rgba(255,255,255,0.35)' }}>{haceCuanto(x.at)}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {res !== null && (() => {
         const d = desglosar(texto);
