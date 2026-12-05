@@ -59,10 +59,14 @@ export default function Extraviados() {
 
   const cadetesOpts = useMemo(() => [...new Set(tarifas.map((t) => t.nombre_lightdata).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [tarifas]);
   const semanasOpts = useMemo(() => {
-    const out = []; const base = mondayOf(hoyAR());
-    for (let i = -6; i <= 12; i++) out.push(addDays(base, 7 * i));
+    // Solo semanas que todavía no se liquidaron (05/12: ofrecía 6 semanas para atrás)
+    const out = [];
+    for (let i = 0; i <= 12; i++) out.push(addDays(semanaBase, 7 * i));
     return out;
-  }, []);
+  }, [semanaBase]);
+  // La semana guardada al cargar el extraviado puede haber quedado atrás (ya liquidada) mientras nadie tildaba
+  // Descontar: en ese caso la primera cuota va a la semana que se está liquidando ahora.
+  const semanaEf = (r) => (r.semana_inicio && r.semana_inicio >= semanaBase ? r.semana_inicio : semanaBase);
 
   const cargar = useCallback(async () => {
     setError('');
@@ -145,7 +149,8 @@ export default function Extraviados() {
     catch (e) { setError(e.message); cargar(); }
   }
 
-  async function descontar(r) {
+  async function descontar(r0) {
+    const r = { ...r0, semana_inicio: semanaEf(r0) };
     const plan = planDescuento(r);
     if (!plan.length) {
       setError(!r.cadete ? 'Elegí el transportista antes de tildar Descontar.' : !montoDe(r) ? 'Todavía no hay valor: esperá el de LightData o cargalo a mano.' : 'Elegí la semana de la primera cuota.');
@@ -158,6 +163,7 @@ export default function Extraviados() {
     if (!window.confirm(txt)) return;
     setBusy(r.id); setError(''); setAviso('');
     try {
+      if (r.semana_inicio !== r0.semana_inicio) await sb(`extraviados?id=eq.${r.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ semana_inicio: r.semana_inicio, actualizado_at: new Date().toISOString() }) });
       const res = await rpc('extraviado_descontar', { p_id: r.id });
       const fm = (res && res.factura_marcada) || [];
       if (fm.length) setAviso(`Ojo: ${r.cadete} ya tenía la factura marcada en la semana del ${fm.join(', ')}. El total cambió y la factura no va a coincidir.`);
@@ -347,9 +353,7 @@ export default function Extraviados() {
                           {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n} style={opt}>{n === 1 ? '1 pago' : `${n} cuotas`}</option>)}
                         </select>
                         desde
-                        <select value={r.semana_inicio || ''} onChange={(e) => editar(r, { semana_inicio: e.target.value })} style={{ ...sel, padding: '5px 8px', fontSize: 12 }}>
-                          {!r.semana_inicio && <option value="" style={opt}>semana…</option>}
-                          {r.semana_inicio && !semanasOpts.includes(r.semana_inicio) && <option value={r.semana_inicio} style={opt}>{semanaTxt(r.semana_inicio)}</option>}
+                        <select value={semanaEf(r)} onChange={(e) => editar(r, { semana_inicio: e.target.value })} style={{ ...sel, padding: '5px 8px', fontSize: 12 }}>
                           {semanasOpts.map((s) => <option key={s} value={s} style={opt}>{semanaTxt(s)}</option>)}
                         </select>
                         {r.monto && (r.cuotas || 1) > 1 ? <span>{`de ${money(cuotas[0])}`}</span> : null}
