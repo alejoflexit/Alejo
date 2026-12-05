@@ -9,10 +9,16 @@ import { LoginFlexit } from './colectasShared';
 import { PanelEnvio, sbTiquetera as sb, numerosDelTexto, colorEstado } from './Tiquetera';
 import { soportaDictado, escuchar } from './dictadoShared';
 import { sbFetch } from './colectasShared';
-import { armarCaso, quienTrajo, MARCAS, LIMITE_CALLE, LIMITE_DEPOSITO } from './devolucionesShared';
+import { armarCaso, quienTrajo, MARCAS, LIMITE_CALLE, LIMITE_DEPOSITO, ubicacionDe } from './devolucionesShared';
 
 // ---- Conexión con Devoluciones: si el envío es un cancelado o un cambio, se ve en qué etapa está ----
 const ETAPA_TXT = { calle: 'En la calle', deposito: 'En depósito', retiro: 'Cambio por retirar', devuelto: 'Devuelto al cliente' };
+// Lugar en el cuartito (05/12/2026): el que se movió a mano, o el del seller (mismo criterio que Devoluciones)
+const NOTA_LUGAR = { B: 'caja de problemas', D: 'caja', M: 'voluminosos', DEP: 'stock propio del seller', AR: 'estante de “A resolver”' };
+let ubicCache = null;
+const ubicaciones = () => ubicCache || (ubicCache = sbFetch('devoluciones_ubicaciones?select=cliente,codigo')
+  .then((r) => Object.fromEntries((r || []).map((u) => [u.cliente, u.codigo])))
+  .catch(() => { ubicCache = null; return {}; }));
 const fechaCorta = (iso) => (iso ? new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '—');
 async function devolucionesDe(ids) {
   const lista = [...new Set(ids.map((x) => Number(x)).filter(Boolean))];
@@ -27,9 +33,11 @@ async function devolucionesDe(ids) {
 function DevolucionInfo({ did, verDevolucion }) {
   const [c, setC] = useState(undefined);
   const [remito, setRemito] = useState(null);
+  const [ubic, setUbic] = useState(null);
   useEffect(() => {
     let vivo = true;
     setC(undefined); setRemito(null);
+    ubicaciones().then((m) => vivo && setUbic(m));
     devolucionesDe([did]).then((m) => { if (vivo) setC(m.get(Number(did)) || null); }).catch(() => vivo && setC(null));
     sbFetch(`remitos_devolucion?dids=cs.{${Number(did)}}&estado=neq.anulado&select=codigo,estado,cliente,firmado_at&order=id.desc&limit=1`)
       .then((r) => { if (vivo) setRemito(r[0] || null); }).catch(() => {});
@@ -38,7 +46,10 @@ function DevolucionInfo({ did, verDevolucion }) {
   if (!c) return null;
   const color = c.etapa === 'devuelto' ? '#2EE6B6' : c.vencido ? '#F5C044' : '#9fb0ff';
   const trajo = quienTrajo(c);
+  const lugar = c.etapa === 'deposito' && ubic ? (c.ubicacion_manual || ubicacionDe(c.cliente, ubic).codigo) : null;
+  const lugarTxt = lugar && [NOTA_LUGAR[lugar], c.ubicacion_manual ? 'movido a mano' : null].filter(Boolean).join(' · ');
   const filas = [
+    lugar && ['Dónde está', `Cuartito · ${lugar}${lugarTxt ? ` (${lugarTxt})` : ''}`],
     ['Tipo', c.tipo === 'CAMBIO' ? `Cambio${c.li_texto ? ` · “${c.li_texto}”` : ''}` : c.tipo === 'NO_ENTREGADO' ? 'No entregado (volvió al depósito)' : 'Cancelado'],
     c.tipo === 'CANCELADO' ? ['Cancelado', fechaCorta(c.fecha_cancelado)] : ['Retirado al comprador', fechaCorta(c.fecha_retiro)],
     ['Ingresó a depósito', c.ingreso_deposito_at ? `${fechaCorta(c.ingreso_deposito_at)} · ${c.ingreso_por}` : fechaCorta(c.fecha_deposito)],
@@ -55,6 +66,7 @@ function DevolucionInfo({ did, verDevolucion }) {
         <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.45)' }}>Devolución</span>
         <span style={{ fontWeight: 700, color }}>● {ETAPA_TXT[c.etapa]}</span>
         {c.dias != null && c.etapa !== 'devuelto' && <span style={{ fontSize: 13, color: c.vencido ? '#F5C044' : 'rgba(255,255,255,0.6)' }}>hace {c.dias} día{c.dias !== 1 ? 's' : ''}{c.vencido && limite ? ` (más de ${limite})` : ''}</span>}
+        {lugar && <span title="Dónde está guardado en el cuartito de devoluciones" style={{ fontWeight: 800, fontSize: 15, color: '#fff', background: 'rgba(159,176,255,0.16)', border: '1px solid rgba(159,176,255,0.45)', borderRadius: 8, padding: '2px 9px' }}>📍 {lugar}</span>}
         <span style={{ flex: 1 }} />
         {verDevolucion && (c.etapa === 'devuelto' && remito && remito.estado === 'devuelto'
           ? <button onClick={() => verDevolucion(c.did, remito.codigo)} style={{ background: 'none', border: '1px solid rgba(46,230,182,0.5)', color: '#2EE6B6', borderRadius: 10, fontSize: 13, padding: '5px 10px', cursor: 'pointer' }}>Ver remito firmado →</button>
