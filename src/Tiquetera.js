@@ -191,6 +191,21 @@ function PanelEnvio({ caso }) {
     return () => { vivo = false; };
   }, [envioId]);
 
+  // Asignaciones (05/12/2026): la pestaña ASIGNACIONES de la ficha de LightData — a quién se asignó, desde
+  // dónde, cuándo y quién lo asignó. La trae el bridge (/envio-asignaciones). Si no responde, no se muestra.
+  const [asigs, setAsigs] = useState(null);
+  const [asigTodas, setAsigTodas] = useState(false);
+  useEffect(() => {
+    setAsigs(null); setAsigTodas(false);
+    if (!envioId) return;
+    let vivo = true;
+    bridgeFetch("envio-asignaciones", { did: String(envioId) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (vivo && j && Array.isArray(j.asignaciones)) setAsigs(j.asignaciones); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [envioId]);
+
   return (
     <div>
       {cargando && !data && <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 13 }}>Consultando LightData…</div>}
@@ -250,6 +265,34 @@ function PanelEnvio({ caso }) {
           })}
         </div>
       )}
+
+      {Array.isArray(asigs) && asigs.length > 0 && (() => {
+        const MOSTRAR = 4; // las últimas; el resto con "ver todas"
+        const lista = asigTodas ? asigs : asigs.slice(-MOSTRAR);
+        const ocultas = asigs.length - lista.length;
+        return (
+          <div style={{ marginTop: 15, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.10)" }}>
+            <div style={S_SEC}>Asignaciones</div>
+            {ocultas > 0 && (
+              <button type="button" onClick={() => setAsigTodas(true)} style={{ background: "none", border: "none", padding: "2px 0 6px", color: "#9fb0ff", fontSize: 12, cursor: "pointer" }}>Ver las {ocultas} anteriores</button>
+            )}
+            {lista.map((a, i) => {
+              const ult = i === lista.length - 1;
+              const extra = [a.desde, a.quien && a.quien !== a.asignado ? `asignó ${a.quien}` : (a.quien ? "se lo asignó solo" : null)].filter(Boolean).join(" · ");
+              return (
+                <div key={i} style={{ display: "flex", gap: 9, alignItems: "baseline", padding: "5px 0", fontSize: 13 }}>
+                  <span style={{ width: 7, height: 7, borderRadius: "50%", flex: "0 0 auto", position: "relative", top: -2, background: ult ? "#9fb0ff" : "rgba(255,255,255,0.22)" }} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ color: ult ? "#fff" : "rgba(255,255,255,0.8)", fontWeight: ult ? 700 : 400 }}>{a.asignado || "—"}</span>
+                    {extra && <span style={{ display: "block", fontSize: 12, color: "rgba(255,255,255,0.45)" }}>{extra}</span>}
+                  </span>
+                  <span style={{ color: "rgba(255,255,255,0.34)", fontSize: 12, whiteSpace: "nowrap" }}>{fmtFecha(a.fecha)}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {data && data.error && e && <div style={{ color: "#F5C044", fontSize: 12, marginTop: 10 }}>⚠ {data.error}</div>}
 
