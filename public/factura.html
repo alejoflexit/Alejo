@@ -98,6 +98,8 @@ h1.sm{font-size:32px;line-height:1.1;margin-top:0}
 .tipos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
 .tipo{height:44px;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;background:transparent;color:var(--text);border:1px solid rgba(255,255,255,.16)}
 .tipo[aria-pressed="true"]{background:var(--teal);color:var(--teal-ink);border-color:var(--teal)}
+.pvnro{display:grid;grid-template-columns:2fr 3fr;gap:8px}
+.ayuda{font-size:13px;color:var(--muted);margin:-4px 0 0}
 .inp{height:52px;border-radius:14px;border:1px solid var(--line);background:rgba(15,15,27,.6);color:var(--text);font-size:18px;padding:0 14px;width:100%;font-family:inherit}
 .sem{font-size:13px;color:var(--muted);margin-top:26px;text-transform:uppercase;letter-spacing:.08em}
 input[type=file]{display:none}
@@ -285,7 +287,8 @@ body.soltando .card::after{content:"Soltá el archivo acá";display:block;margin
       ocupado = false;
       if (esPdf && leido.monto && leido.tipo) return subir(file, leido.tipo, leido.monto, "pdf", leido);
       // foto o PDF que no se pudo leer: que el cadete diga qué es y el importe
-      pendiente = { file: file, esPdf: esPdf, tipo: leido.tipo || sugerirTipo(), monto: leido.monto, leido: leido };
+      pendiente = { file: file, esPdf: esPdf, tipo: leido.tipo || sugerirTipo(), monto: leido.monto, leido: leido,
+        letra: leido.letra || "C", pv: leido.pv || "", numero: leido.numero || "" };
       render();
     });
   }
@@ -393,7 +396,17 @@ body.soltando .card::after{content:"Soltá el archivo acá";display:block;margin
       '<p class="sub">' + esc(p.file.name) + '</p>' +
       '<div class="form"><div><label>¿Qué es?</label><div class="tipos">' +
         Object.keys(TIPOS).map(function (k) { return '<button class="tipo" data-tipo="' + k + '" aria-pressed="' + (p.tipo === k) + '">' + TIPOS[k] + '</button>'; }).join("") +
-      '</div></div><div><label for="monto">Importe total del comprobante</label>' +
+      '</div></div>' +
+      // Letra, punto de venta y número: sin esto la factura no se puede cargar en Xubio (07/12, caso Marcelo Vergara).
+      '<div><label>Letra</label><div class="tipos">' +
+        ["A", "B", "C"].map(function (l) { return '<button class="tipo" data-letra="' + l + '" aria-pressed="' + (p.letra === l) + '">' + l + '</button>'; }).join("") +
+      '</div></div>' +
+      '<div class="pvnro"><div><label for="pv">Punto de venta</label>' +
+      '<input class="inp" id="pv" inputmode="numeric" maxlength="5" placeholder="00002" value="' + esc(p.pv || "") + '"></div>' +
+      '<div><label for="numero">Número</label>' +
+      '<input class="inp" id="numero" inputmode="numeric" maxlength="8" placeholder="00000105" value="' + esc(p.numero || "") + '"></div></div>' +
+      '<p class="ayuda">Están arriba a la derecha de la factura: «Punto de Venta: 00002 · Comp. Nro: 00000105».</p>' +
+      '<div><label for="monto">Importe total del comprobante</label>' +
       '<input class="inp" id="monto" inputmode="decimal" placeholder="' + (s && s.monto ? money(s.monto) : "$") + '" value="' + (p.monto ? Math.round(p.monto) : "") + '"></div></div>' +
       '<div class="acciones"><button class="btn btn-si" data-confirmar="1">' + ICON.subir + 'Subir</button>' +
       '<button class="btn btn-no" data-cancelar="1">Cancelar</button></div>';
@@ -419,14 +432,29 @@ body.soltando .card::after{content:"Soltá el archivo acá";display:block;margin
     bind("[data-subir]", function (b) { elegirArchivo(b.getAttribute("data-subir")); });
     bind("[data-quitar]", function (b) { quitar(Number(b.getAttribute("data-quitar"))); });
     bind("[data-recargar]", function () { app.innerHTML = '<div class="spinner"></div>'; cargar(); });
-    bind("[data-tipo]", function (b) { pendiente.tipo = b.getAttribute("data-tipo"); var v = document.getElementById("monto").value; pendiente.monto = numeroAR(v); render(); });
+    bind("[data-tipo]", function (b) { guardarPendiente(); pendiente.tipo = b.getAttribute("data-tipo"); render(); });
+    bind("[data-letra]", function (b) { guardarPendiente(); pendiente.letra = b.getAttribute("data-letra"); render(); });
     bind("[data-cancelar]", function () { pendiente = null; render(); });
     bind("[data-confirmar]", function () {
-      var monto = numeroAR(document.getElementById("monto").value);
+      guardarPendiente();
+      var p = pendiente, monto = p.monto;
+      if (!p.letra) { mensaje = "Elegí la letra de la factura (A, B o C)."; return render(); }
+      if (!p.pv || Number(p.pv) <= 0) { mensaje = "Escribí el punto de venta (ej. 00002)."; return render(); }
+      if (!p.numero || Number(p.numero) <= 0) { mensaje = "Escribí el número del comprobante (ej. 00000105)."; return render(); }
       if (!monto) { mensaje = "Escribí el importe total del comprobante."; return render(); }
       mensaje = "";
-      subir(pendiente.file, pendiente.tipo, monto, "manual", pendiente.leido);
+      var leido = Object.assign({}, p.leido || {}, { letra: p.letra, pv: p.pv, numero: p.numero });
+      subir(p.file, p.tipo, monto, "manual", leido);
     });
+  }
+  // Guarda lo que el cadete escribió antes de redibujar (si no, tocar un botón borraba los campos).
+  function guardarPendiente() {
+    if (!pendiente) return;
+    var v = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
+    var soloNum = function (x) { return String(x || "").replace(/\D/g, ""); };
+    if (v("monto") != null) pendiente.monto = numeroAR(v("monto"));
+    if (v("pv") != null) pendiente.pv = soloNum(v("pv")).slice(-5);
+    if (v("numero") != null) pendiente.numero = soloNum(v("numero")).slice(-8);
   }
   function bind(sel, fn) { Array.prototype.forEach.call(app.querySelectorAll(sel), function (b) { b.addEventListener("click", function () { fn(b); }); }); }
 

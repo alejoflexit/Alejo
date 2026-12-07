@@ -67,3 +67,9 @@ Que cada cadete suba su factura desde un link propio, en vez de que Alejo junte 
   - **Marcar pagadas · Galicia (N)**: pagado_via=galicia con quién paga. Las partes de un dividido van en su fila.
 - Velocidad: `cadetes_tarifas.xubio_proveedor_id` (migración 20261124200000) guarda el proveedor encontrado;
   la búsqueda por fichas se hace una vez por cadete. Sin la columna funciona igual, solo más lento.
+
+## 07/12 — Fotos sin datos fiscales (caso Marcelo Vergara)
+- Marcelo subió 4 fotos (JPG) por el link: solo se guardaba el importe, sin letra/PV/número → el botón Xubio cortaba con "No pude leer … del PDF".
+- `public/factura.html`: si sube foto o PDF ilegible, el formulario ahora pide **letra (A/B/C, default C), punto de venta y número** además del importe, y los manda a `factura_link_registrar` (la RPC ya los aceptaba). Con el número cargado, el anti-duplicado también funciona para fotos.
+- `supabase/functions/xubio`: el error dice si es una foto y qué dato falta.
+- Probado con Playwright (390 px): validaciones, que tocar Letra/Tipo no borre lo escrito, y el payload de la RPC.

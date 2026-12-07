@@ -161,7 +161,14 @@ async function cargarCierre(token: string, cierreId: string, quien: string, ctx:
     const r: any = { id: c.id, tipo: c.tipo };
     resultados.push(r);
     if (c.tipo !== "factura") { r.error = "Las notas de débito/crédito se cargan a mano por ahora"; continue; }
-    if (!c.letra || !c.punto_venta || !c.numero || !c.monto) { r.error = "No pude leer letra/punto de venta/número/importe del PDF: cargala a mano"; continue; }
+    if (!c.letra || !c.punto_venta || !c.numero || !c.monto) {
+      const esFoto = !/\.pdf$/i.test(String(c.archivo || ""));
+      const falta = [!c.letra && "letra", !c.punto_venta && "punto de venta", !c.numero && "número", !c.monto && "importe"].filter(Boolean).join(", ");
+      r.error = esFoto
+        ? `Subió una foto, no el PDF: falta ${falta}. Cargala a mano en Xubio (o pedile el PDF de ARCA)`
+        : `No pude leer ${falta} del PDF: cargala a mano en Xubio`;
+      continue;
+    }
     const cuit = soloDigitos(c.cuit) || soloDigitos(tarifa.cuil);
     if (cuit.length !== 11) { r.error = "Falta el CUIT del cadete (cargalo en Config)"; continue; }
     const prov = await buscarProveedor(token, listaProv, cuit, [tarifa.factura_nombre, tarifa.titular, tarifa.nombre, tarifa.nombre_lightdata, cierre.cadete], ctx.porCuit, ctx.vistos);
