@@ -114,7 +114,7 @@ export default function Devoluciones({ abrirEnvio = null }) {
       const [dev, gest, rem, sync, diario, eventos, fallidos, ubic, gestionar] = await Promise.all([
         traerTodo("devoluciones?select=*&order=did"),
         traerTodo("devoluciones_gestion?select=*"),
-        sbFetch("remitos_devolucion?select=*&order=id.desc&limit=300"),
+        traerTodo("remitos_devolucion?select=*&order=id.desc"),
         sbFetch("devoluciones_sync?select=*&id=eq.1"),
         sbFetch("devoluciones_diario?select=*&order=fecha.desc&limit=60").catch(() => []),
         sbFetch(`devoluciones_eventos?select=*&at=gte.${hace21}&order=at.desc&limit=2000`).catch(() => []),
