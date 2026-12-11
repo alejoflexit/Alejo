@@ -2,7 +2,7 @@
 // Lee pagos_entregados (snapshot semanal) + cadetes_tarifas + pagos_cadete_alias +
 // cadete_precio_cp + localidad_zonas + colectas_registros + pagos_ajustes.
 // Maker/checker: la app calcula y muestra; Alejo revisa, edita y confirma — nada se paga solo.
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { login, logout, getSession, authedFetch } from './auth';
 import PagosPagador from './PagosPagador';
 import LiqWhatsapp from './LiqWhatsapp';
@@ -1607,6 +1607,15 @@ function PagosInner({ session }) {
     try { const ci = await sbAll(`pagos_cierres?select=*&semana_label=eq.${lunes}`); setCierres(ci || []); }
     catch (e) { setError(e.message); }
   }, []);
+
+  // Al volver de Pagar a Semana: Pagar escribe pagos_cierres por su cuenta ("Volver a Semana",
+  // "Ya pagué", quitar factura...). Sin esto Semana seguía mostrando la copia vieja en memoria
+  // (ej. un cadete devuelto a borrador seguía figurando "Confirmado").
+  const vistaPrevRef = useRef(vista);
+  useEffect(() => {
+    if (vista === 'tabla' && vistaPrevRef.current === 'pagador' && semanaLunes) refreshCierres(semanaLunes);
+    vistaPrevRef.current = vista;
+  }, [vista, semanaLunes, refreshCierres]);
 
   // Refresco liviano para descuentos: solo re-descarga pagos_ajustes (+ cierres, que se ajustan al descontar
   // sobre un chofer confirmado). No toca loadingSemana, así que no muestra "Calculando liquidación".
