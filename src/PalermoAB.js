@@ -22,6 +22,7 @@ const COLS = "id_interno,tracking,id_venta_ml,razon_social,direccion,localidad,c
 const COLS_SIN_COORD = "id_interno,tracking,id_venta_ml,razon_social,direccion,localidad,cp,cadete";
 const faltaColumna = (e) => /latitud|longitud|42703|PGRST204/i.test(String(e && e.message));
 const AUTO_SIGUE_MS = 1400;
+const BUSQUEDA_MAX_MS = 8000; // tope para buscar un envío que no está en la caché (antes podía quedar colgado)
 const REFRESCO_MS = 15000; // el contador compartido se actualiza solo cada 15 s
 const sinTabla = (e) => /palermo_escaneos|relation|schema cache|PGRST205|42P01/i.test(String(e && e.message));
 const hoyAR = () => diaAR(new Date().toISOString()); // A/B: la cámara sigue sola; los avisos esperan un toque
@@ -308,6 +309,7 @@ function Escaner({ mapaRef, anotar, sesion, onCerrar }) {
   const [tipear, setTipear] = useState(false);
   const [tipeo, setTipeo] = useState("");
   const auto = useRef(null);
+  const busqueda = useRef(0);
 
   const seguir = useCallback(() => {
     clearTimeout(auto.current);
@@ -337,10 +339,20 @@ function Escaner({ mapaRef, anotar, sesion, onCerrar }) {
     const local = mapaRef.current.get(String(l.codigo).toLowerCase());
     if (local && zonaPalermo(local.latitud, local.longitud)) { mostrar(l.codigo, local); return; }
     setRes({ codigo: l.codigo, buscando: true });
-    buscarCompleto(l.codigo, local)
-      .then((env) => mostrar(l.codigo, env || local || null))
-      .catch(() => { beep(false); setRes({ codigo: l.codigo, tipo: "error", env: null }); });
+    // 14/12/2026: un paquete sin integrar dejaba la búsqueda colgada y el escáner no leía más etiquetas.
+    // Tope de BUSQUEDA_MAX_MS: si no aparece, se muestra el aviso con Carrito A / B / Ninguno a mano.
+    const id = ++busqueda.current;
+    let tope;
+    Promise.race([
+      buscarCompleto(l.codigo, local),
+      new Promise((ok) => { tope = setTimeout(() => ok(null), BUSQUEDA_MAX_MS); }),
+    ])
+      .then((env) => { if (busqueda.current === id) mostrar(l.codigo, env || local || null); })
+      .catch(() => { if (busqueda.current === id) { beep(false); setRes({ codigo: l.codigo, tipo: "error", env: null }); } })
+      .finally(() => clearTimeout(tope));
   }, [mapaRef, mostrar]);
+  // Saltear mientras busca: descarta la búsqueda en curso y vuelve a escanear.
+  const saltear = useCallback(() => { busqueda.current++; seguir(); }, [seguir]);
 
   function elegir(z) { if (res) anotar(res.codigo, z, res.env, true); seguir(); }
   function ninguno() { if (res) anotar(res.codigo, res.tipo, res.env, false); seguir(); }
@@ -439,7 +451,11 @@ function Escaner({ mapaRef, anotar, sesion, onCerrar }) {
       <EscMarco estado={res && !res.buscando && !esCarro ? "aviso" : null} />
       <EscArriba titulo="Palermo A/B" onVolver={onCerrar} derecha={<EscPastilla>{sesion.A + sesion.B} hoy</EscPastilla>} />
       {!res && !tipear && <EscAyuda tono={error ? "aviso" : null}>{error || "Apuntá al QR de la etiqueta"}</EscAyuda>}
-      {res && res.buscando && <EscAyuda>Buscando en LightData…</EscAyuda>}
+      {res && res.buscando && (
+        <EscHoja titulo="Buscando en LightData…" onCerrar={saltear} cerrarLabel="Saltear">
+          <div className="esc-botones"><button className="esc-btn suave" onClick={saltear}>Saltear · seguir escaneando</button></div>
+        </EscHoja>
+      )}
 
       {esCarro && (
         <button className={"pab-res t-" + res.tipo} onClick={seguir}>
