@@ -1539,6 +1539,36 @@ function UbicacionesModal({ casos, mapa, onGuardar, onCerrar }) {
 // Se puede corregir el lugar de un paquete o, si el seller siempre va ahí, fijarlo como lugar del seller.
 const horaAR = (iso) => (iso ? new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)) : "—");
 const moverDia = (dia, n) => new Date(Date.parse(dia + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+// Notas del depósito (14/12/2026): una nota del día (post-it amarillo) y notas por paquete.
+// Tabla deposito_notas: clave 'dia:YYYY-MM-DD' o 'did:<did>'. Texto vacío = se borra la nota.
+async function guardarNota(clave, texto) {
+  const t = String(texto || "").trim();
+  if (!t) return sbFetch(`deposito_notas?clave=eq.${encodeURIComponent(clave)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+  return sbFetch("deposito_notas?on_conflict=clave", {
+    method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify([{ clave, texto: t, autor: yo(), actualizado_at: new Date().toISOString() }]),
+  });
+}
+function NotaEditable({ clave, valor, onGuardado, placeholder, filas = 2, autoFocus, onListo }) {
+  const [txt, setTxt] = useState(valor || "");
+  const [estado, setEstado] = useState(null); // null | guardando | ok | error
+  useEffect(() => { setTxt(valor || ""); }, [valor, clave]);
+  const guardar = async () => {
+    if ((txt || "").trim() === (valor || "").trim()) { if (onListo) onListo(); return; }
+    setEstado("guardando");
+    try { await guardarNota(clave, txt); onGuardado(clave, txt.trim()); setEstado("ok"); setTimeout(() => setEstado(null), 1500); if (onListo) onListo(); }
+    catch (e) { setEstado("error"); }
+  };
+  return (
+    <div style={{ position: "relative" }}>
+      <textarea className="dv-nota" rows={filas} value={txt} placeholder={placeholder} autoFocus={autoFocus}
+        onChange={(e) => setTxt(e.target.value)} onBlur={guardar}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.blur(); if (e.key === "Escape" && onListo) { setTxt(valor || ""); onListo(); } }} />
+      {estado && <span style={{ position: "absolute", right: 10, bottom: 8, fontSize: 11, color: estado === "error" ? "#b91c1c" : "#7a5c00" }}>{{ guardando: "Guardando…", ok: "✓ Guardada", error: "⚠ No se guardó, tocá afuera de nuevo" }[estado]}</span>}
+    </div>
+  );
+}
+
 function IngresosDiaModal({ casos, ubic = {}, codigosLugar = [], onLugar, onFijarSeller, onVerUbic, onCerrar }) {
   const hoy = hoyAR();
   const [dia, setDia] = useState(hoy);
@@ -1550,6 +1580,21 @@ function IngresosDiaModal({ casos, ubic = {}, codigosLugar = [], onLugar, onFija
   const vis = todos.filter((i) => (!fLugar || i.lugar === fLugar) && (!q || coincideBusqueda(i, q)));
   const porTipo = todos.reduce((m, i) => ({ ...m, [i.tipo]: (m[i.tipo] || 0) + 1 }), {});
   const etiquetaDia = dia === hoy ? "Hoy" : dia === moverDia(hoy, -1) ? "Ayer" : `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+  const [notas, setNotas] = useState({}); // clave → texto
+  const [editando, setEditando] = useState(null); // did con la nota abierta
+  const claveDids = todos.map((i) => i.did).join(",");
+  useEffect(() => {
+    let vivo = true;
+    const claves = [`dia:${dia}`, ...todos.map((i) => `did:${i.did}`)];
+    const lotes = [];
+    for (let k = 0; k < claves.length; k += 150) lotes.push(claves.slice(k, k + 150));
+    Promise.all(lotes.map((l) => sbFetch(`deposito_notas?select=clave,texto&clave=in.(${l.map((c) => `"${c}"`).join(",")})`).catch(() => [])))
+      .then((rs) => { if (vivo) setNotas(Object.fromEntries(rs.flat().map((r) => [r.clave, r.texto]))); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dia, claveDids]);
+  const alGuardar = (clave, texto) => setNotas((n) => { const x = { ...n }; if (texto) x[clave] = texto; else delete x[clave]; return x; });
+  const conNota = todos.filter((i) => notas[`did:${i.did}`]).length;
   return createPortal(
     <div className="dv-modal-fondo" onClick={onCerrar}>
       <div className="dv-modal" style={{ width: "min(860px,100%)" }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Ingresos del día">
@@ -1572,7 +1617,14 @@ function IngresosDiaModal({ casos, ubic = {}, codigosLugar = [], onLugar, onFija
               {lugares.map((l) => <button key={l.lugar} className={"dv-btn" + (fLugar === l.lugar ? " on" : "")} onClick={() => setFLugar(fLugar === l.lugar ? null : l.lugar)} title={`Ver lo que fue a ${l.lugar}`}>📍 {l.lugar} <b style={{ marginLeft: 4 }}>{l.cant}</b></button>)}
             </div>
           )}
-          <input className="dv-input" style={{ width: "100%", marginTop: 10 }} placeholder="Buscar seller, venta, cadete…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <div style={{ marginTop: 10 }}>
+            <NotaEditable clave={`dia:${dia}`} valor={notas[`dia:${dia}`]} onGuardado={alGuardar} filas={notas[`dia:${dia}`] ? 3 : 1}
+              placeholder={`📝 Notas del día${dia === hoy ? "" : ` (${etiquetaDia})`}… se guarda al tocar afuera`} />
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8 }}>
+            <input className="dv-input" style={{ width: "100%" }} placeholder="Buscar seller, venta, cadete…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            {conNota > 0 && <span className="dv-tag nota" style={{ flexShrink: 0 }}>📝 {conNota} con nota</span>}
+          </div>
         </div>
         <div className="dv-modal-cuerpo" style={{ padding: "4px 12px" }}>
           {!vis.length && <div style={{ padding: 24, textAlign: "center", color: C.ink3 }}>{todos.length ? "Nada con ese filtro." : `No entró nada ${dia === hoy ? "hoy" : "ese día"}.`}</div>}
@@ -1580,7 +1632,7 @@ function IngresosDiaModal({ casos, ubic = {}, codigosLugar = [], onLugar, onFija
             const ch = choferDe(i);
             const editable = i.etapa === "deposito" && !i.cerrado;
             return (
-              <div key={i.did} className="dv-listo" style={{ cursor: "default", alignItems: "center", gap: 12 }}>
+              <div key={i.did} className={"dv-listo" + (notas[`did:${i.did}`] ? " con-nota" : "")} style={{ cursor: "default", alignItems: "center", gap: 12 }}>
                 {/* El lugar es la etiqueta grande de la izquierda; tocándola se cambia (select invisible encima) */}
                 <label className={"dv-loc" + (i.ubicacion_manual ? " manual" : "") + (editable ? " edit" : "")}
                   title={editable ? (i.ubicacion_manual ? `Movido a mano (el de ${i.cliente} es ${i.lugar_seller}). Tocá para cambiar` : "Tocá para cambiar el lugar") : "Ya no está en el cuartito"}>
@@ -1605,7 +1657,15 @@ function IngresosDiaModal({ casos, ubic = {}, codigosLugar = [], onLugar, onFija
                     const t = { ok: ["✓ Ya no lo tiene el cadete en LightData", C.ink3], pendiente: ["⏳ LightData: sacándoselo al cadete…", C.ambar], error: [`⚠ LightData no lo pudo pasar: ${String(i.ld_reasignado_error || "").slice(0, 60)}`, "#f87171"] }[e];
                     return <span style={{ display: "block", fontSize: 11.5, color: t[1], marginTop: 2 }}>{t[0]}</span>;
                   })()}
+                  {editando === i.did ? (
+                    <span style={{ display: "block", marginTop: 6 }}>
+                      <NotaEditable clave={`did:${i.did}`} valor={notas[`did:${i.did}`]} onGuardado={alGuardar} autoFocus placeholder="Nota para este paquete… (vacía = se borra)" onListo={() => setEditando(null)} />
+                    </span>
+                  ) : notas[`did:${i.did}`] ? (
+                    <span className="dv-nota-linea" onClick={() => setEditando(i.did)} title="Tocá para editar la nota">📝 {notas[`did:${i.did}`]}</span>
+                  ) : null}
                 </span>
+                {editando !== i.did && !notas[`did:${i.did}`] && <button className="dv-btn" style={{ height: 30, fontSize: 12, flexShrink: 0 }} onClick={() => setEditando(i.did)} title="Agregar una nota a este paquete">📝 Nota</button>}
                 {editable && i.lugar_cambiado && <button className="dv-btn" style={{ height: 30, fontSize: 12, flexShrink: 0 }} onClick={() => onFijarSeller(i.cliente, i.lugar, i.did)} title={`Guardar ${i.lugar} como lugar fijo de ${i.cliente}: los próximos ingresos ya te van a decir ${i.lugar}`}>Fijar para {String(i.cliente || "").split(" ")[0]}</button>}
                 <span style={{ fontSize: 13, color: C.ink3, fontFamily: C.grotesk, flexShrink: 0, minWidth: 40, textAlign: "right" }}>{horaAR(i.ingreso_at)}</span>
               </div>
@@ -3091,6 +3151,11 @@ const CSS = `
 .dv-btn.pri{background:rgba(46,230,182,.12);border-color:rgba(46,230,182,.3);color:#2ee6b6}
 .dv-btn.on{border-color:rgba(255,255,255,.25)}
 .dv-btn:disabled{opacity:.5;cursor:default}
+.dv-nota{width:100%;box-sizing:border-box;background:#fde68a;color:#3b2f00;border:1px solid #f5c044;border-radius:10px;padding:8px 12px;font:inherit;font-size:13px;line-height:1.4;resize:vertical;outline:none;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.dv-nota::placeholder{color:#7a5c00}
+.dv-nota-linea{display:block;margin-top:6px;background:#fde68a;color:#3b2f00;border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer;white-space:pre-wrap;word-break:break-word}
+.dv-listo.con-nota{box-shadow:inset 3px 0 0 #F5C044}
+.dv-tag.nota{background:rgba(245,192,68,.18);color:#F5C044;border-color:rgba(245,192,68,.4)}
 .dv-input{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#f4f5fa;font:inherit;font-size:13px;padding:7px 12px;border-radius:10px;min-width:0;flex:1 1 220px;outline:none}
 .dv-input:focus{border-color:rgba(46,230,182,.35)}
 .dv-head,.dv-linea{display:grid;grid-template-columns:28px minmax(0,1fr) 170px 120px 100px 56px;gap:12px;align-items:center;padding:10px 16px}
