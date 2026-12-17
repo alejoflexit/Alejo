@@ -17,6 +17,7 @@ El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda d
 - Fecha de venta: solo referencia, no decide el mes.
 - 17:00 no usa Fecha Flexit.
 - 17/12 20:20, Alejo: solo envíos que ya tenemos (retirados o en planta). Los "A retirar" no entran porque no son estado abierto; Fecha Flexit solo ubica en el mes a los que no tienen A planta (la mayoría de los Flex). Encabezados sin aclaración de criterio ni hora de actualización; solo aparece ⚠️ si los datos tienen más de 90 min. Se prueba el 18/12 y se ajusta.
+- 17/12 20:30, Alejo: títulos "Pendientes Unistore del mes" y "Envíos Unistore sin asignar"; las cuentas 366 y 414 van juntas, solo se separa Mercado Libre / Particulares. El de las 10:00 toma del 1° del mes hasta AYER (los de hoy no son pendientes); el día 1 toma el mes anterior completo. 17:00 sin envíos dice "Ninguno ✅".
 
 ## Cómo está armado
 
