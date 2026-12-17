@@ -28,7 +28,9 @@ El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda d
 - El reporte (nodo nuevo `Gestionados`) saca esos envíos de las listas y muestra "✔️ N ya gestionados". La etiqueta también se ve en Pendientes Históricos.
 - Índices nuevos en `envios_busqueda` (id_venta_ml, tracking, cod_cliente), migración `20261217235000`, APLICADA.
 - Probado: ejecución manual con mensaje simulado (sin confirmar en el grupo): guardó la etiqueta y el reporte la ocultó. Sin probar con un mensaje real del grupo.
-- Pendiente: borrar la etiqueta de prueba (envío 1168738 / venta 2000020146400504, autor "Prueba Claude").
+- Etiqueta de prueba en 1168738 / venta 2000020146400504 (autor "Prueba Claude"): Alejo pidió dejarla para que la saquen los chicos del grupo con "volver".
+- 17/12 21:00, comandos (todos: palabra + número/s): `ok` `listo` `gestionado` `ya gestionado` `borrar` → gestionado · `avisado` → Cliente avisado · `reclamo` → En reclamo · `extraviado` → Extraviado · `deposito` → A depósito · `volver` → borra esas marcas · `info` → el bot contesta estado, cadete, quién lo tuvo y fechas (cualquier cliente, no marca nada). Las marcas guardan `estado_al_marcar` (columna nueva en `envio_etiquetas`): el reporte las respeta mientras el estado del envío sea el mismo; si cambia, vuelve a aparecer. Marcas sin ese dato (las puestas desde la app) ocultan siempre. Resumen en el reporte: "✔️ N ya gestionados: 2 cliente avisado · 1 ok".
+- Probado con mensajes simulados y respuesta al grupo desactivada: avisado → guardó con estado; volver → borró; info → arma la ficha. Reporte real sin envío: muestra el resumen de gestionados. Índice nuevo `actualizado_at` (la consulta de última sincronización daba timeout). Migración `20261218000000`, APLICADA.
 
 ## Cómo está armado
 
