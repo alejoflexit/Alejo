@@ -13,6 +13,9 @@ on:
     # Ingreso a planta (~14:00-14:30): los paquetes recién ingresados tienen que estar enseguida
     # en la caché para que Palermo A/B diga el carrito. De 13:00 a 15:55 ART, cada 5 minutos.
     - cron: '*/5 16-18 * * *'
+    # Reporte diario Unifast de las 17:00 (n8n): una pasada extra a las 16:50 ART para que
+    # los envíos de hoy por Fecha Colecta / A planta lleguen frescos.
+    - cron: '50 19 * * *'
   workflow_dispatch:
     inputs:
       backfill_receipts:

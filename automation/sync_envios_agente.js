@@ -137,6 +137,8 @@ async function main() {
   };
 
   let rows;
+  // Envios con Fecha Colecta de hoy (id -> fila del Excel), para el reporte diario Unifast.
+  let colectaIds = new Map(), colectaHeaders = [];
   if (sincCompleta) {
     console.log("Modo completo: un solo pedido con todos los estados.");
     rows = filasDeExcel(await bajarExcel("completo",
@@ -153,12 +155,32 @@ async function main() {
     }));
     // El pedido de movimiento es el mas fresco: si un envio aparece en los dos,
     // manda ese (puede haberse entregado despues de salir del listado de abiertos).
+    // Reporte diario Unifast (17/12): los envios de HOY por Fecha Colecta (tipo_fecha=5)
+    // y por Fecha A planta (tipo_fecha=6), en cualquier estado. Sin estos dos pedidos la
+    // cache no sabe que se retiro hoy un envio que no esta en un estado abierto. Si
+    // LightData falla, la sincronizacion sigue igual: el reporte es secundario.
+    // Solo en la corrida normal (sin SYNC_TO): las ventanas historicas no son "hoy".
+    let colectaHoy = [], plantaHoy = [];
+    if (!process.env.SYNC_TO) {
+      const hoyTxt = fmtFecha(hoy);
+      try {
+        colectaHoy = filasDeExcel(await bajarExcel("colecta hoy", { estado: -1, tipoFecha: 5, desde: hoyTxt, hasta: hoyTxt }));
+      } catch (e) { console.warn(`⚠️ No se pudo bajar Fecha Colecta de hoy: ${e.message}`); }
+      try {
+        plantaHoy = filasDeExcel(await bajarExcel("a planta hoy", { estado: -1, tipoFecha: 6, desde: hoyTxt, hasta: hoyTxt }));
+      } catch (e) { console.warn(`⚠️ No se pudo bajar Fecha A planta de hoy: ${e.message}`); }
+      colectaIds = new Map(colectaHoy.map(f => [String(f["ID (Interno)"] ?? "").trim(), f]));
+      colectaIds.delete("");
+      colectaHeaders = colectaHoy.length ? Object.keys(colectaHoy[0]) : [];
+    }
     const porId = new Map();
     for (const f of abiertos) porId.set(String(f["ID (Interno)"] ?? "").trim(), f);
+    for (const f of colectaHoy) porId.set(String(f["ID (Interno)"] ?? "").trim(), f);
+    for (const f of plantaHoy) porId.set(String(f["ID (Interno)"] ?? "").trim(), f);
     for (const f of movidos) porId.set(String(f["ID (Interno)"] ?? "").trim(), f);
     porId.delete("");
     rows = [...porId.values()];
-    console.log(`Abiertos ${abiertos.length} + movidos ${movidos.length} = ${rows.length} unicos`);
+    console.log(`Abiertos ${abiertos.length} + colecta hoy ${colectaHoy.length} + a planta hoy ${plantaHoy.length} + movidos ${movidos.length} = ${rows.length} unicos`);
   }
   console.log(`Filas parseadas: ${rows.length}`);
 
@@ -363,6 +385,40 @@ async function main() {
     });
     if (!verified) throw new Error(`No se pudo verificar la recepcion del envio ${verifyReceiptId}`);
     console.log(`Recepcion verificada para el envio ${verifyReceiptId}`);
+  }
+
+  // Reporte diario Unifast: fecha_colecta (fecha de retirado) y fecha_venta van en
+  // upserts propios, con las mismas claves en toda la tanda, para no pisar el resto.
+  // Si el Excel trae la columna se usa su valor; si no, la fecha de hoy, que es lo que
+  // se pidio con tipo_fecha=5. Un error aca no frena la cache del agente.
+  if (colectaIds.size > 0) {
+    const colFecha = (fila, patron) => {
+      const clave = Object.keys(fila).find(h => /fecha/i.test(h) && patron.test(h));
+      return clave ? S(fila[clave]) : "";
+    };
+    if (!colectaHeaders.some(h => /fecha/i.test(h) && /colecta|retir/i.test(h))) {
+      console.log(`Columnas del Excel de colecta (sin columna de fecha de colecta): ${colectaHeaders.join(" | ")}`);
+    }
+    const colectaRows = [...colectaIds].map(([id, fila]) => ({
+      id_interno: id,
+      fecha_colecta: colFecha(fila, /colecta|retir/i) || fmtFecha(hoy),
+    }));
+    try {
+      await upsertRows({ baseUrl: SUPABASE_URL, key: SUPABASE_KEY, table: "envios_busqueda", rows: colectaRows });
+      console.log(`Fecha Colecta de hoy guardada en ${colectaRows.length} envios`);
+    } catch (e) { console.warn(`⚠️ No se pudo guardar fecha_colecta: ${e.message}`); }
+  }
+  const ventaRows = rows
+    .map(r => {
+      const clave = Object.keys(r).find(h => /fecha/i.test(h) && /venta/i.test(h));
+      return { id_interno: S(r["ID (Interno)"]), fecha_venta: clave ? S(r[clave]) : "" };
+    })
+    .filter(v => v.id_interno && v.fecha_venta);
+  if (ventaRows.length > 0) {
+    try {
+      await upsertRows({ baseUrl: SUPABASE_URL, key: SUPABASE_KEY, table: "envios_busqueda", rows: ventaRows });
+      console.log(`Fecha de venta guardada en ${ventaRows.length} envios`);
+    } catch (e) { console.warn(`⚠️ No se pudo guardar fecha_venta: ${e.message}`); }
   }
 
   if (detailRows.length > 0) {
