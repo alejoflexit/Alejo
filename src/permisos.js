@@ -24,6 +24,7 @@ export const SECCIONES = [
   { id: "tiquetera",  label: "Tiquetera",   icon: "ti ti-ticket" },
   { id: "pendientes", label: "Pendientes históricos", icon: "ti ti-history" },
   { id: "devoluciones", label: "Devoluciones", icon: "ti ti-arrow-back-up" },
+  { id: "palermo",    label: "Palermo A/B (escáner)", icon: "ti ti-arrows-split-2" },
   { id: "choferes",   label: "Alta de choferes", icon: "ti ti-user-plus" },
   { id: "pagos",      label: "Liquidaciones", icon: "ti ti-cash", soloAdmin: true },
 ];
@@ -54,7 +55,12 @@ export function puedeVer(id) {
   if (id === "envio") return puedeVer("tiquetera");
   if (id === "doblebulto") return puedeVer("devoluciones"); // mismo equipo de depósito (sin tocar la edge function admin-usuarios) // Buscar envío usa los mismos datos que la Tiquetera
   if (id === "extraviados") return puedeVer("devoluciones"); // mismo equipo de depósito (no requiere tocar la edge function)
-  if (id === "palermo") return puedeVer("devoluciones"); // depósito, mismo criterio que doblebulto/contingencia
+  if (id === "palermo") {
+    // Permiso propio (choferes que solo escanean, 17/12) o, como antes, quien ve Devoluciones
+    const p = permisosActuales();
+    if (p && Array.isArray(p.secciones) && p.secciones.includes("palermo")) return true;
+    return puedeVer("devoluciones");
+  }
   if (id === "contingencia") return puedeVer("devoluciones"); // mismo criterio que doblebulto (sin tocar la edge function admin-usuarios)
   if (id === "usuarios") return esAdmin();
   const p = permisosActuales();
@@ -63,6 +69,13 @@ export function puedeVer(id) {
   if (id === "pagos") return false;
   const lista = Array.isArray(p.secciones) ? p.secciones : POR_DEFECTO;
   return lista.includes(id);
+}
+
+// Usuario que SOLO tiene el escáner de Palermo (choferes, 17/12/2026): la app se abre directo
+// en el escáner, sin menú ni Home.
+export function soloPalermo() {
+  const p = permisosActuales();
+  return !!p && p.rol !== "admin" && Array.isArray(p.secciones) && p.secciones.length === 1 && p.secciones[0] === "palermo";
 }
 
 export async function refrescarPermisos() {

@@ -25,7 +25,14 @@ function pack(d) {
   };
 }
 
+// Se puede entrar con el usuario solo ("GuillermoBarrios") → guillermobarrios@flexit.app
+export function emailDeUsuario(u) {
+  const t = String(u || "").trim();
+  return t.includes("@") ? t : `${t.toLowerCase()}@flexit.app`;
+}
+
 export async function login(email, password) {
+  email = emailDeUsuario(email);
   const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY },

@@ -239,7 +239,7 @@ export function LoginFlexit({ titulo, subtitulo, icono, onOk }) {
           catch (er) { setErr(er.message || 'No se pudo iniciar sesión'); }
           finally { setBusy(false); }
         }}>
-          <input type="email" autoFocus autoComplete="username" value={em} onChange={e => { setEm(e.target.value); setErr(''); }} placeholder="Email" style={{ ...inp, marginBottom: 10 }} />
+          <input type="text" autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={em} onChange={e => { setEm(e.target.value); setErr(''); }} placeholder="Usuario o email" style={{ ...inp, marginBottom: 10 }} />
           <input type="password" autoComplete="current-password" value={pw} onChange={e => { setPw(e.target.value); setErr(''); }} placeholder="Contraseña" style={inp} />
           {err && <div style={{ color: '#E8615F', fontSize: 13, marginTop: 8 }}>{err}</div>}
           <button type="submit" disabled={busy} style={{ width: '100%', marginTop: 16, padding: '13px 10px', borderRadius: 14, fontSize: 14, fontWeight: 700, cursor: 'pointer', border: '1px solid rgba(46,230,182,0.35)', background: 'rgba(46,230,182,0.12)', color: '#2EE6B6' }}>{busy ? 'Entrando…' : 'Entrar'}</button>

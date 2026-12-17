@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect, lazy, Suspense } from "react"; // build: 20 nav + lazy
 import Home from "./Home";
 import { getSession, getToken, login, logout, authedFetch } from "./auth";
-import { puedeVer, esAdmin, usePermisos } from "./permisos";
+import { puedeVer, esAdmin, usePermisos, soloPalermo } from "./permisos";
 import { cargarComentarios, useComentariosRealtime, aplicarCambioNota, LoginFlexit } from "./colectasShared";
 import { slaMeli } from "./slaShared";
 import { esDemoradoFlexit } from "./demoraTotalShared";
@@ -1166,6 +1166,26 @@ export default function App() {
   if (!session) return (
     <div style={{ ...APP_BACKGROUND, minHeight:"100vh", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"1.5rem", color:BRAND.white, fontFamily:"-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}>
       <LoginFlexit titulo="Flexit" subtitulo="Ingresá con tu usuario del equipo" icono={<img src={FLEXIT_LOGO} alt="Flexit" style={{ width:52, height:52, borderRadius:14 }} />} onOk={() => setSession(getSession())} />
+    </div>
+  );
+
+  // Choferes que solo escanean Palermo A/B (17/12): directo al escáner, sin menú ni Home.
+  if (soloPalermo()) return (
+    <div style={{ fontFamily:"-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", ...APP_BACKGROUND, minHeight:"100vh", padding:"1rem", color:BRAND.white }}>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, marginBottom:"1rem" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          <img src={FLEXIT_LOGO} alt="Flexit" style={{ width:38, height:38, borderRadius:12 }} />
+          <div>
+            <div style={{ fontFamily:FX_FONT.display, fontSize:19, fontWeight:700 }}>Palermo A/B</div>
+            <div style={{ fontSize:12, color:BRAND.muted }}>{session.nombre}</div>
+          </div>
+        </div>
+        <button onClick={() => { logout(); setSession(null); }}
+          style={{ padding:"8px 14px", borderRadius:10, border:"1px solid rgba(255,255,255,0.15)", background:"rgba(255,255,255,0.05)", color:"#fff", fontSize:13, cursor:"pointer", fontFamily:"inherit" }}>
+          Salir
+        </button>
+      </div>
+      <Suspense fallback={<VistaSkeleton />}><PalermoAB /></Suspense>
     </div>
   );
 
