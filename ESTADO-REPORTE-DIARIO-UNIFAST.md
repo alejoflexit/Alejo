@@ -1,0 +1,45 @@
+# Estado — reportes diarios de pendientes Unifast
+
+Actualizado: 17/12/2026, 20:20 ART. Implementador: Claude. Revisor: ChatGPT.
+
+## Objetivo y alcance aprobado
+
+El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda dos reportes por día, hora de Buenos Aires. Arranca el **18/12/2026**.
+
+- **10:00:** pendientes del mes calendario de **UNIFAST (366)** y **Unistore Envíos (414)**. Flex agrupado por cadete (Sin asignar primero) y Particulares (no Flex) con cadete en cada línea.
+- **17:00:** envíos con **Fecha Colecta** (fecha de retirado) **o Fecha A planta** de hoy y **sin cadete**, en cualquier estado, para ver qué pasó con ellos.
+
+## Decisiones que se conservan
+
+- Estados abiertos = los de Pendientes Históricos (`src/pendingPriority.js`): En camino al destinatario, En planta de procesamiento, Nadie, Nadie 2DA visita, No entregado, Reprogramado por Meli. Se excluye el cadete ficticio "devuelto deposito".
+- Flex = origen Flex / ML / Mercado Libre (mismo `serviceOf` de la pantalla); el resto es Particular.
+- Mes por fecha de origen: Fecha A planta; si falta, Fecha Flexit; si falta, Fecha estado. En Flex la caché casi nunca trae Fecha A planta, así que en Flex manda Fecha Flexit (la línea dice cuál usó).
+- Fecha de venta: solo referencia, no decide el mes.
+- 17:00 no usa Fecha Flexit.
+
+## Cómo está armado
+
+- **n8n:** workflow `Flexit WA - Reporte diario Unifast (Equipo Soporte)`, id `uCuBDoGq2LEtx3fo`, PUBLICADO. Disparador cada hora en punto; el nodo Modo sigue solo a las 10 y 17 de Buenos Aires (no depende de la zona horaria del servidor). Lee `envios_busqueda` con la credencial "Supabase service", arma el texto y lo manda por OpenWA (sesión del agente `90b820d7…`, grupo `120363201917327544@g.us`). Si el mensaje pasa 30.000 caracteres se parte por cliente.
+- **Prueba sin enviar:** webhook `POST /webhook/reporte-unifast-prueba` con `{"modo":"pendientes"}` o `{"modo":"sin_asignar"}`. Arma el mensaje y corta antes de OpenWA (filtro "Solo si no es prueba"); el texto queda en la ejecución.
+- **Clientes:** lista `CLIENTES` en el nodo Modo. Para sumar Unidrop, agregar su código ahí.
+- **Supabase:** columnas nuevas `envios_busqueda.fecha_colecta` y `fecha_venta` (migración `20261217230000_envios_busqueda_colecta_venta.sql`, APLICADA).
+- **Sync (`automation/sync_envios_agente.js`):** en la corrida normal baja además los envíos de HOY por Fecha Colecta (`tipo_fecha=5`) y por Fecha A planta (`tipo_fecha=6`), en todos los estados; guarda `fecha_colecta` (valor de la columna del Excel si existe, si no la fecha de hoy) y `fecha_venta` si el Excel trae una columna "Fecha … venta". Los dos pedidos y los dos guardados son no bloqueantes: si fallan, la caché sigue como antes. Nueva pasada del workflow a las 16:50 ART.
+
+## Estado real
+
+- Migración: aplicada en producción.
+- Sync: commit `145198d` en `main`, push SÍ. Corre en GitHub Actions; logs no legibles desde la sesión de Claude.
+- n8n: creado y publicado. Prueba real sin envío (ejecuciones 294948 y 294950, datos reales de Supabase): 10:00 arma 234 pendientes en un mensaje de 18,6 mil caracteres; 17:00 da 0 porque `fecha_colecta` todavía estaba vacía (la sync nueva aún no había corrido).
+- Envío real al grupo: SIN VERIFICAR. El primero es el 18/12 a las 10:00.
+
+## Pendientes / riesgos
+
+- Verificar que la sync nueva llene `fecha_colecta` (consulta: `select count(*) from envios_busqueda where fecha_colecta is not null`).
+- Fecha de venta: no se sabe si el Excel de LightData la trae. Si no aparece en `fecha_venta`, el reporte simplemente no la muestra.
+- Unidrop: no hay cliente con ese nombre en la caché. Hay envíos de UNIFAST (366) con identificador `DROP-…`: puede que Unidrop esté dentro de 366. Confirmar con Alejo.
+- Unistore Envíos (414) trae datos de hoy: el "desvinculado" de la documentación no aplica a la caché.
+- El de las 10:00 es largo (~230 líneas hoy). Si soporte lo prefiere más corto, opción: solo conteos por cadete y detalle solo de Sin asignar y de los de más de 48 h.
+
+## Próxima acción
+
+ChatGPT revisa contra el alcance. Alejo mira el primer envío del 18/12 10:00 y el de las 17:00.
