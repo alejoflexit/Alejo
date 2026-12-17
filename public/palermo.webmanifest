@@ -1,0 +1,13 @@
+{
+  "name": "Palermo A/B · Flexit",
+  "short_name": "Palermo A/B",
+  "start_url": "/palermo.html",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0D0D2B",
+  "background_color": "#0D0D2B",
+  "icons": [
+    { "src": "/palermo-ab-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "/palermo-ab-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" }
+  ]
+}

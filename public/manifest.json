@@ -31,17 +31,6 @@
   },
   "shortcuts": [
     {
-      "name": "Palermo A/B",
-      "short_name": "Palermo A/B",
-      "url": "/?escanear=1#palermo",
-      "icons": [
-        {
-          "src": "flexit-app-icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
       "name": "Doble bulto",
       "short_name": "Doble bulto",
       "url": "/?escanear=1#doblebulto",
