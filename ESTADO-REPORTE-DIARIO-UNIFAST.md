@@ -21,6 +21,15 @@ El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda d
 - 17/12 20:35: semáforo 🔴 +48 h / 🟡 +24 h / ⚪ por envío y conteo de rojos arriba (10:00). Los sin cadete muestran "↳ Lo tuvo X · lo desasignó Y dd/mm" desde `asignaciones`; la sync (commit `aa8d91b`) vuelve a leer la ficha de los abiertos sin cadete en cada corrida. 17:00 no lista los Entregado sin cadete.
 - VERIFICADO 17/12 20:17: la sync nueva llenó `fecha_colecta` (2.802 envíos de hoy, con hora: el Excel trae la columna) y `fecha_venta` (14.292).
 
+## "OK" de soporte (17/12 20:50)
+
+- Alejo eligió que soporte marque gestionado respondiendo en el grupo. OpenWA no manda a qué mensaje se respondió, así que vale cualquier mensaje del grupo con "ok" y uno o más números (venta ML, tracking, id interno o UF-/DROP-).
+- Workflow n8n `Flexit WA - OK de soporte (reporte Unifast)`, id `RkSZu8wkRP6e3n7w`, PUBLICADO. Webhook `flexit-soporte-ok`, alimentado por un SEGUNDO webhook de OpenWA en la sesión del agente (id `3709b124…`, evento message.received); el webhook original `flexit-agente` no se tocó. Busca el envío, guarda `envio_etiquetas` (etiqueta `gestionado`, autor = quien escribió) y contesta en el grupo "✅ Gestionado: … No vuelve a salir en el reporte" (o "⚠️ No encontré: …").
+- El reporte (nodo nuevo `Gestionados`) saca esos envíos de las listas y muestra "✔️ N ya gestionados". La etiqueta también se ve en Pendientes Históricos.
+- Índices nuevos en `envios_busqueda` (id_venta_ml, tracking, cod_cliente), migración `20261217235000`, APLICADA.
+- Probado: ejecución manual con mensaje simulado (sin confirmar en el grupo): guardó la etiqueta y el reporte la ocultó. Sin probar con un mensaje real del grupo.
+- Pendiente: borrar la etiqueta de prueba (envío 1168738 / venta 2000020146400504, autor "Prueba Claude").
+
 ## Cómo está armado
 
 - **n8n:** workflow `Flexit WA - Reporte diario Unifast (Equipo Soporte)`, id `uCuBDoGq2LEtx3fo`, PUBLICADO. Disparador cada hora en punto; el nodo Modo sigue solo a las 10 y 17 de Buenos Aires (no depende de la zona horaria del servidor). Lee `envios_busqueda` con la credencial "Supabase service", arma el texto y lo manda por OpenWA (sesión del agente `90b820d7…`, grupo `120363201917327544@g.us`). Si el mensaje pasa 30.000 caracteres se parte por cliente.
