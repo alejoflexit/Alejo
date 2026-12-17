@@ -16,6 +16,7 @@ El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda d
 - Mes por fecha de origen: Fecha A planta; si falta, Fecha Flexit; si falta, Fecha estado. En Flex la caché casi nunca trae Fecha A planta, así que en Flex manda Fecha Flexit (la línea dice cuál usó).
 - Fecha de venta: solo referencia, no decide el mes.
 - 17:00 no usa Fecha Flexit.
+- 17/12 20:20, Alejo: solo envíos que ya tenemos (retirados o en planta). Los "A retirar" no entran porque no son estado abierto; Fecha Flexit solo ubica en el mes a los que no tienen A planta (la mayoría de los Flex). Encabezados sin aclaración de criterio ni hora de actualización; solo aparece ⚠️ si los datos tienen más de 90 min. Se prueba el 18/12 y se ajusta.
 
 ## Cómo está armado
 
