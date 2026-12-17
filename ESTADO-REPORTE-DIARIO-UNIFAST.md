@@ -18,6 +18,8 @@ El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda d
 - 17:00 no usa Fecha Flexit.
 - 17/12 20:20, Alejo: solo envíos que ya tenemos (retirados o en planta). Los "A retirar" no entran porque no son estado abierto; Fecha Flexit solo ubica en el mes a los que no tienen A planta (la mayoría de los Flex). Encabezados sin aclaración de criterio ni hora de actualización; solo aparece ⚠️ si los datos tienen más de 90 min. Se prueba el 18/12 y se ajusta.
 - 17/12 20:30, Alejo: títulos "Pendientes Unistore del mes" y "Envíos Unistore sin asignar"; las cuentas 366 y 414 van juntas, solo se separa Mercado Libre / Particulares. El de las 10:00 toma del 1° del mes hasta AYER (los de hoy no son pendientes); el día 1 toma el mes anterior completo. 17:00 sin envíos dice "Ninguno ✅".
+- 17/12 20:35: semáforo 🔴 +48 h / 🟡 +24 h / ⚪ por envío y conteo de rojos arriba (10:00). Los sin cadete muestran "↳ Lo tuvo X · lo desasignó Y dd/mm" desde `asignaciones`; la sync (commit `aa8d91b`) vuelve a leer la ficha de los abiertos sin cadete en cada corrida. 17:00 no lista los Entregado sin cadete.
+- VERIFICADO 17/12 20:17: la sync nueva llenó `fecha_colecta` (2.802 envíos de hoy, con hora: el Excel trae la columna) y `fecha_venta` (14.292).
 
 ## Cómo está armado
 
