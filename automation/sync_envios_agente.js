@@ -289,7 +289,11 @@ async function main() {
   // hoy; el backfill manual completa todo el rango de 14 días por única vez.
   const detailCandidates = process.env.BACKFILL_DETAILS === 'true'
     ? envios
-    : envios.filter(envio => envio.fecha_flexit.startsWith(fechaHasta));
+    : envios.filter(envio => envio.fecha_flexit.startsWith(fechaHasta)
+      // Reporte diario Unifast (17/12): los abiertos SIN cadete se vuelven a consultar para
+      // tener el historial de asignaciones al dia (quien lo tuvo y quien lo desasigno).
+      // Son pocos (~20 en toda la cache), asi que no pesa.
+      || (!envio.cadete && /^(en camino al destinatario|en planta de procesamiento|nadie|nadie 2da visita|no entregado|reprogramado por meli)$/i.test(envio.estado)));
   const detailRows = [];
   const DETAIL_CHUNK = 400;
   console.log(`Consultando ficha individual de ${detailCandidates.length} envíos...`);
