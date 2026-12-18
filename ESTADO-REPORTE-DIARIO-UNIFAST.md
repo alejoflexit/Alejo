@@ -34,6 +34,8 @@ El bot que ya está en el grupo de WhatsApp **Equipo de soporte Flexit** manda d
 
 - 18/12 09:21, FALSO POSITIVO: un mensaje largo de Alejo al grupo (lista de envíos sin cadete para revisar) traía "depósito" y números → el bot marcó 14 envíos "A depósito". Borradas las 14 marcas a las 09:30 (antes del reporte de las 10). Arreglo publicado: el bot solo actúa si el mensaje es ÚNICAMENTE comando + números (cualquier otra palabra → se ignora; dos comandos distintos → se ignora).
 
+- 18/12 10:00, FALLÓ el primer envío: "Leer envios" dio statement timeout (consulta REST con ilike sobre 235 mil filas mientras corría la sync). Arreglo: función `reporte_unifast_envios` (RPC, statement_timeout 60 s, ~7 s hoy) + reintentos x3 en los 4 HTTP. Segundo problema: OpenWA rechaza con 400 mensajes largos (7.390 caracteres falló; ~400 anda) → el reporte se parte en mensajes de hasta 3.500 caracteres. Reenviado a mano a las 10:18 (ejecución 296084): 4 mensajes enviados OK.
+
 ## Cómo está armado
 
 - **n8n:** workflow `Flexit WA - Reporte diario Unifast (Equipo Soporte)`, id `uCuBDoGq2LEtx3fo`, PUBLICADO. Disparador cada hora en punto; el nodo Modo sigue solo a las 10 y 17 de Buenos Aires (no depende de la zona horaria del servidor). Lee `envios_busqueda` con la credencial "Supabase service", arma el texto y lo manda por OpenWA (sesión del agente `90b820d7…`, grupo `120363201917327544@g.us`). Si el mensaje pasa 30.000 caracteres se parte por cliente.
