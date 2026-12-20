@@ -279,6 +279,38 @@ function regionDeTexto(texto) {
 // zona a cubrir, quién la cubre y si está confirmado. Persistente y plegado; no se borra solo.
 // Ícono del bloque — se cambia acá en un solo lugar.
 const BACKUP_ICON = '🛟';
+// Hoja imprimible de Backups (20/12): A4 blanca, agrupada por zona como en pantalla, con casilla
+// para tildar a mano y línea en blanco donde falta quién cubre. Los ya confirmados salen tachados.
+const escBk = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+function imprimirBackups(grupos) {
+  const w = window.open('', '_blank');
+  if (!w) { window.alert('El navegador bloqueó la ventana. Permití ventanas emergentes para este sitio.'); return; }
+  const dia = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  const total = grupos.reduce((n, g) => n + g.rows.length, 0);
+  const pend = grupos.reduce((n, g) => n + g.rows.filter(b => b.estado !== 'ok').length, 0);
+  const secciones = grupos.map(g => `
+    <tr class="reg"><td colspan="3"><span class="dot" style="background:${g.color}"></span>${escBk(g.lbl)}<span class="cnt">${g.rows.length}</span></td></tr>
+    ${g.rows.map(b => { const ok = b.estado === 'ok'; return `<tr class="${ok ? 'ok' : ''}">
+      <td class="chk"><span class="box">${ok ? '✓' : ''}</span></td>
+      <td class="z">${escBk(b.zona)}</td>
+      <td class="c">${b.cubre ? escBk(b.cubre) : '<i></i>'}</td></tr>`; }).join('')}`).join('');
+  w.document.open();
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Backups ${escBk(dia)}</title><style>
+    @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Helvetica,Arial,sans-serif;color:#111;margin:0}
+    h1{font-size:20px;margin:0}.sub{font-size:12px;color:#555;margin:2px 0 10px}.d{text-transform:capitalize}
+    table{width:100%;border-collapse:collapse;font-size:13px}th{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#666;text-align:left;padding:5px 8px;border-bottom:2px solid #111}
+    td{padding:7px 8px;border-bottom:1px solid #ccc;vertical-align:middle}tr{page-break-inside:avoid}
+    .reg td{background:#f0f0f0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-bottom:1px solid #999;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.cnt{float:right;color:#666}
+    .chk{width:28px}.box{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1.5px solid #111;border-radius:3px;font-size:11px;font-weight:800}
+    .z{width:55%;font-weight:600}.c i{display:block;border-bottom:1px solid #111;height:14px;width:80%}
+    .ok .z,.ok .c{text-decoration:line-through;color:#777}
+  </style></head><body><h1>Backups</h1><div class="sub"><span class="d">${escBk(dia)}</span> · ${total} en total · ${pend} sin confirmar</div>
+  <table><thead><tr><th></th><th>Necesita backup</th><th>Lo cubre</th></tr></thead><tbody>${secciones}</tbody></table>
+  <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`);
+  w.document.close();
+}
+
 function BloqueBackups({ usuario, esMovil }) {
   const [backups, setBackups] = useState([]);
   const [abierto, setAbierto] = useState(false);  // plegado: los backups se arman los lunes, no todos los días
@@ -410,7 +442,16 @@ function BloqueBackups({ usuario, esMovil }) {
           <div style={{ borderRadius: 10, border: bLine, overflow: 'hidden', background: 'rgba(255,255,255,0.02)' }}>
             <div style={{ display: 'flex', fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.32)' }}>
               <div style={{ flex: '1 1 56%', padding: '6px 10px', borderRight: bLine }}>Necesita backup</div>
-              <div style={{ flex: '1 1 44%', padding: '6px 10px' }}>Lo cubre</div>
+              <div style={{ flex: '1 1 44%', padding: '6px 10px', display: 'flex', alignItems: 'center' }}>
+                <span>Lo cubre</span>
+                {total > 0 && (
+                  <button type="button" title="Imprimir la lista de backups" onClick={() => imprimirBackups(
+                      [...BK_REGIONES, ['SIN', 'Sin zona', AMBAR]].map(([r, lbl, color]) => ({ lbl, color, rows: backups.filter(b => regionDe(b) === r) })).filter(g => g.rows.length))}
+                    style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', touchAction: 'manipulation', padding: 0, fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.55)' }}>
+                    🖨 Imprimir
+                  </button>
+                )}
+              </div>
             </div>
             {/* Agrupado por zona (Noroeste · CABA · Sur · Sin zona), cada una con su pendiente. */}
             {[...BK_REGIONES, ['SIN', 'Sin zona', AMBAR]].map(([r, lbl, color]) => {
