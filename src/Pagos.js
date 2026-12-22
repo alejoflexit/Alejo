@@ -7,6 +7,7 @@ import { login, logout, getSession, authedFetch } from './auth';
 import PagosPagador from './PagosPagador';
 import LiqWhatsapp from './LiqWhatsapp';
 import { montoColecta, cargarPreciosChofer } from './colectasShared';
+import { norm, congelarFilas, separarSinConfirmar, totalesDe } from './liquidacionCierreShared';
 import { FX_FONT } from "./theme";
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
@@ -56,14 +57,6 @@ function fmtCuando(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return '';
   return `${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function norm(s) {
-  return String(s || '')
-    .toLowerCase()
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/\s+/g, ' ') // colapsa dobles espacios ("Emanuel  Cortazzo" == "Emanuel Cortazzo")
-    .trim();
 }
 
 function todayStr() { return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10); } // fecha AR (UTC-3)
@@ -699,7 +692,11 @@ function xlMetodo(f, cierrePorCadete) {
   return { texto: cierre && cierre.pagado ? 'Transferencia' : 'Transferencia (sin pagar)', via: null };
 }
 
-async function exportarExcel({ filas, aparte, porDarAlta, semanaLunes, subtotales, cierrePorCadete }) {
+async function exportarExcel({ filas: todas, aparte, porDarAlta, semanaLunes, cierrePorCadete }) {
+  // El total del Excel es lo CONFIRMADO: importes guardados, que no cambian si después se toca un
+  // precio. Los que nunca se confirmaron van aparte y no suman (su importe sí es el de hoy).
+  const { filas, sinConfirmar } = separarSinConfirmar(todas);
+  const subtotales = totalesDe(filas);
   const ExcelJS = await cargarExcelJS();
   const label = fmtSemanaLabel(semanaLunes);
   const header = ['Cadete', 'Cantidad', 'Precio', 'Monto', 'Colecta', 'Ajuste', 'TOTAL', 'Método'];
@@ -797,6 +794,21 @@ async function exportarExcel({ filas, aparte, porDarAlta, semanaLunes, subtotale
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.seccionBg } };
     row.height = 19;
   };
+
+  if (sinConfirmar.length) {
+    seccion('SIN CONFIRMAR (no suman al total — importe calculado con los precios de hoy)');
+    xlHeaderRow(ws, header);
+    sinConfirmar.forEach((f, i) => {
+      const row = ws.addRow([
+        f.esFletero ? `${f.nombre} (fletero)` : f.nombre, f.esFletero ? f.colectasCant : f.cantidad,
+        f.cantidad ? Math.round((f.monto || 0) / f.cantidad) : null,
+        Math.round(f.monto || 0), Math.round(f.colecta || 0), Math.round(f.ajusteTotal || 0),
+        Math.round(f.total || 0), 'Sin confirmar',
+      ]);
+      xlFilaDatos(row, { moneyCols: MONEY_COLS, intCols: INT_COLS, nCols: N, zebra: i % 2 === 1 });
+      if (f.esFletero) row.getCell(2).numFmt = '#,##0" colectas"';
+    });
+  }
 
   if (aparte.length) {
     seccion('PAGOS APARTE (fleteros / no suman al total)');
@@ -1635,7 +1647,15 @@ function PagosInner({ session }) {
     return calcularPagos({ entregados, tarifas, alias, cpOverrides, cpTarifas, zonas, colectas, ajustes });
   }, [entregados, tarifas, alias, cpOverrides, cpTarifas, zonas, colectas, ajustes, loadingConfig, loadingSemana]);
 
-  const filasEfectivas = useMemo(() => calc.filas.map(f => filaConOverride(f, overrides[f.key], colectaOv[f.key], splitOv[f.key])), [calc.filas, overrides, colectaOv, splitOv]);
+  // Lo confirmado NO se recalcula: vale lo guardado en pagos_cierres (ver liquidacionCierreShared.js).
+  // Solo las filas sin confirmar o reabiertas usan los precios de hoy.
+  const filasEfectivas = useMemo(() => {
+    if (loadingConfig || loadingSemana) return [];
+    const vivas = calc.filas.map(f => filaConOverride(f, overrides[f.key], colectaOv[f.key], splitOv[f.key]));
+    return congelarFilas(vivas, cierres).map(f => (
+      f.esFletero && f.colectasCant == null ? { ...f, colectasCant: (calc.colectaItems.get(f.key) || []).length } : f
+    ));
+  }, [calc, overrides, colectaOv, splitOv, cierres, loadingConfig, loadingSemana]);
 
   const cierrePorCadete = useMemo(() => new Map(cierres.map(c => [norm(c.cadete), c])), [cierres]);
 
@@ -1815,13 +1835,7 @@ function PagosInner({ session }) {
     ajuste: a.ajuste + (f.ajusteTotal || 0), total: a.total + (f.total || 0),
   }), { monto: 0, colecta: 0, ajuste: 0, total: 0 }), [filasVisibles]);
 
-  const subtotales = useMemo(() => {
-    const base = filasOrdenadas; // sin los excluidos: no se les paga, no suman
-    const total = base.reduce((s, f) => s + (f.total || 0), 0);
-    const transferencia = base.filter(f => f.factura).reduce((s, f) => s + (f.total || 0), 0);
-    const efectivo = base.filter(f => !f.factura).reduce((s, f) => s + (f.total || 0), 0);
-    return { total, transferencia, efectivo };
-  }, [filasOrdenadas]);
+  const subtotales = useMemo(() => totalesDe(filasOrdenadas), [filasOrdenadas]); // sin los excluidos: no se les paga, no suman
 
   // Nombre del alcance activo (para los rótulos de KPIs y de la barra). '' = toda la semana.
   const alcanceLbl = filtroMetodo === 'transferencia' ? 'transferencias' : filtroMetodo === 'efectivo' ? 'efectivo' : '';
@@ -1870,6 +1884,7 @@ function PagosInner({ session }) {
           cantidad: f.cantidad, monto: f.monto, colecta: f.colecta,
           ajuste: f.ajusteTotal, modo: f.modo, falta_precio: f.faltaPrecio,
           auto: { cantidad: f.cantidadOriginal, colecta: f.colectaOriginal },
+          ...(f.esFletero ? { colectas_cant: f.colectasCant } : {}),
         },
         total: f.total, metodo: f.factura ? 'transferencia' : 'efectivo',
         editado: !!f.editado,
@@ -2216,7 +2231,7 @@ function PagosInner({ session }) {
                 onClick={async () => {
                   setExportando(true); setError('');
                   try {
-                    await exportarExcel({ filas: filasOrdenadas, aparte: calc.aparte, porDarAlta: calc.porDarAlta, semanaLunes, subtotales, cierrePorCadete });
+                    await exportarExcel({ filas: filasOrdenadas, aparte: calc.aparte, porDarAlta: calc.porDarAlta, semanaLunes, cierrePorCadete });
                   } catch (e) { setError(`No se pudo exportar el Excel: ${e.message}`); }
                   finally { setExportando(false); }
                 }}
@@ -2611,7 +2626,7 @@ function PagosInner({ session }) {
                             <td style={{ padding: '8px 12px', textAlign: 'right', color: 'rgba(255,255,255,0.6)' }}>{f.esFletero ? '—' : f.faltaPrecio ? <span style={{ color: BRAND.red, fontWeight: 700 }}>FALTA PRECIO</span> : (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, justifyContent: 'flex-end' }}>
                                 {money(montoCong)}
-                                {desvio && <span title={`entraron ${nuevas} entrega(s) nueva(s) después de confirmar — el automático ahora da ${money(f.monto)}. Reabrí si querés actualizarlo`} style={{ color: BRAND.amber, cursor: 'help' }}>⚠️</span>}
+                                {desvio && <span title={`entraron ${nuevas} entrega(s) nueva(s) después de confirmar — el automático ahora da ${money(f.montoEnVivo ?? f.monto)}. Reabrí si querés actualizarlo`} style={{ color: BRAND.amber, cursor: 'help' }}>⚠️</span>}
                               </span>
                             )}</td>
                             <td style={{ padding: '8px 12px', textAlign: 'right', background: f.colectaEditado ? 'rgba(245,192,68,0.12)' : 'transparent' }}>
