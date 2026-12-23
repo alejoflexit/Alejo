@@ -1,3 +1,4 @@
+import { cartelOpera } from "./operanShared";
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { getSession, getToken } from './auth';
 import {
@@ -387,6 +388,20 @@ function ColectasInner({ soloArribos = false, irA }) {
     const hoy = todayStr();
     if (new Date(hoy + 'T12:00:00').getDay() === 6 && fecha !== hoy) setFecha(hoy);
   }, [navView]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fiestas: quién opera ese día según el sheet del equipo (tabla colectas_operan, se llena sola cada 5 min).
+  // Días sin datos → vacío y no se muestra ningún cartel.
+  const [operan, setOperan] = useState({});
+  useEffect(() => {
+    if (!fecha) return;
+    let cancelado = false;
+    const cargar = () => sbFetch(`colectas_operan?select=cliente_id,opera,detalle&fecha=eq.${fecha}`)
+      .then(rows => { if (!cancelado) setOperan(Object.fromEntries((rows || []).map(r => [r.cliente_id, r]))); })
+      .catch(() => {});
+    setOperan({});
+    cargar();
+    const t = setInterval(cargar, 120000);
+    return () => { cancelado = true; clearInterval(t); };
+  }, [fecha]);
   const cambiarTab = (s) => {
     let fecha_ = fecha;
     if (fechaVolver !== null) { fecha_ = fechaVolver; soloLecturaRef.current = false; setFechaVolver(null); setFecha(fecha_); }
@@ -1262,6 +1277,14 @@ function ColectasInner({ soloArribos = false, irA }) {
                             {isDividida && (
                               <span style={{ marginLeft:6, fontSize:10, padding:'1px 6px', borderRadius:10, background:'rgba(245,192,68,0.15)', color:'#F5C044' }}>dividida</span>
                             )}
+                            {(() => {
+                              const cartel = cartelOpera(operan, c.id, reg);
+                              return cartel && (
+                                <span title={cartel.title} style={{ marginLeft:6, fontSize:10, fontWeight:600, padding:'1px 6px', borderRadius:10, whiteSpace:'nowrap', display:'inline-block', background:cartel.bg, color:cartel.color }}>
+                                  {cartel.texto}
+                                </span>
+                              );
+                            })()}
                             {reg.link_respuesta && (() => {
                               const hora = reg.link_at ? new Date(reg.link_at).toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit', timeZone:'America/Argentina/Buenos_Aires' }) : '';
                               const si = reg.link_respuesta === 'si';
