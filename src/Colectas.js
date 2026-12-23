@@ -1,4 +1,5 @@
 import { cartelOpera } from "./operanShared";
+import { cartelVacaciones, periodosDe, textoPeriodo, validarPeriodo } from "./vacacionesShared";
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { getSession, getToken } from './auth';
 import {
@@ -388,6 +389,42 @@ function ColectasInner({ soloArribos = false, irA }) {
     const hoy = todayStr();
     if (new Date(hoy + 'T12:00:00').getDay() === 6 && fecha !== hoy) setFecha(hoy);
   }, [navView]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Modo vacaciones (tabla colectas_vacaciones). La base marca los días en rojo; al guardar o quitar
+  // un período se vuelve a leer el día (vacVersion) para que la tabla lo muestre al toque.
+  const [vacaciones, setVacaciones] = useState([]);
+  const [vacAbierto, setVacAbierto] = useState(null); // id del cliente con el panel abierto
+  const [vacForm, setVacForm] = useState({ desde:'', hasta:'' });
+  const [vacError, setVacError] = useState('');
+  const [vacGuardando, setVacGuardando] = useState(false);
+  const cargarVacaciones = useCallback(() => sbFetch('colectas_vacaciones?select=id,cliente_id,desde,hasta&order=desde.asc')
+    .then(rows => setVacaciones(rows || [])).catch(() => {}), []);
+  useEffect(() => { cargarVacaciones(); }, [fecha, cargarVacaciones]);
+  const abrirVacaciones = (c) => {
+    setVacAbierto(prev => (prev === c.id ? null : c.id));
+    setVacForm({ desde: todayStr(), hasta:'' }); setVacError('');
+  };
+  const cambiarVacaciones = async (accion) => {
+    setVacGuardando(true); setVacError('');
+    try {
+      await flushSaves(); // que no quede una edición de la tabla sin guardar antes de releer el día
+      await accion();
+      await cargarVacaciones();
+      setVacVersion(v => v + 1);
+      return true;
+    } catch (e) { setVacError('No se pudo guardar: ' + e.message); return false; }
+    finally { setVacGuardando(false); }
+  };
+  const guardarVacaciones = async (c) => {
+    const err = validarPeriodo(vacForm.desde, vacForm.hasta, periodosDe(vacaciones, c), todayStr());
+    if (err) { setVacError(err); return; }
+    const ok = await cambiarVacaciones(() => sbFetch('colectas_vacaciones', {
+      method:'POST', headers:{ 'Prefer':'return=minimal' },
+      body: JSON.stringify({ cliente_id: c.id, desde: vacForm.desde, hasta: vacForm.hasta, creado_por: getSession()?.nombre || null }),
+    }));
+    if (ok) setVacForm({ desde:'', hasta:'' });
+  };
+  const quitarVacaciones = (v) => cambiarVacaciones(() => sbFetch(`colectas_vacaciones?id=eq.${v.id}`, { method:'DELETE', headers:{ 'Prefer':'return=minimal' } }));
+
   // Fiestas: quién opera ese día según el sheet del equipo (tabla colectas_operan, se llena sola cada 5 min).
   // Días sin datos → vacío y no se muestra ningún cartel.
   const [operan, setOperan] = useState({});
@@ -473,6 +510,7 @@ function ColectasInner({ soloArribos = false, irA }) {
   }, []);
 
   // Load records for date
+  const [vacVersion, setVacVersion] = useState(0);
   useEffect(() => {
     if (!fecha) return;
     setLoading(true);
@@ -522,7 +560,7 @@ function ColectasInner({ soloArribos = false, irA }) {
       })
       .catch(e => setError('Error cargando registros: ' + e.message))
       .finally(() => setLoading(false));
-  }, [fecha]);
+  }, [fecha, vacVersion]);
 
   // Flush pending saves
   const flushSaves = useCallback(async () => {
@@ -1278,7 +1316,7 @@ function ColectasInner({ soloArribos = false, irA }) {
                               <span style={{ marginLeft:6, fontSize:10, padding:'1px 6px', borderRadius:10, background:'rgba(245,192,68,0.15)', color:'#F5C044' }}>dividida</span>
                             )}
                             {(() => {
-                              const cartel = cartelOpera(operan, c.id, reg);
+                              const cartel = cartelVacaciones(vacaciones, c, fecha, reg) || cartelOpera(operan, c.id, reg);
                               return cartel && (
                                 <span title={cartel.title} style={{ marginLeft:6, fontSize:10, fontWeight:600, padding:'1px 6px', borderRadius:10, whiteSpace:'nowrap', display:'inline-block', background:cartel.bg, color:cartel.color }}>
                                   {cartel.texto}
@@ -1401,7 +1439,7 @@ function ColectasInner({ soloArribos = false, irA }) {
                           <tr onClick={() => setRojasOpen(p => ({ ...p, [chofer]: !p[chofer] }))} style={{ cursor:'pointer' }}>
                             <td colSpan={nCols} style={{ padding:'7px 14px 7px 44px', fontSize:12, color:'rgba(255,255,255,0.5)', borderBottom:`1px solid ${BRAND.border}` }}>
                               <span style={{ color:'#E8615F', opacity:0.75, marginRight:7, fontSize:12 }}>{rojasOpen[chofer] ? '▾' : '▸'}</span>
-                              {rojas.length} sin envíos
+                              {rojas.length} sin envíos{(() => { const n = rojas.filter(c => cartelVacaciones(vacaciones, c, fecha, registros[c.id])).length; return n ? ` · ${n} de vacaciones` : ''; })()}
                             </td>
                           </tr>
                         )}
@@ -1909,11 +1947,13 @@ function ColectasInner({ soloArribos = false, irA }) {
               </tr>
             </thead>
             <tbody>
-              {filtrados.map(c => (
-                <tr key={c.id} style={{ background:BRAND.navy, borderBottom:`1px solid ${BRAND.border}` }}>
+              {filtrados.map(c => { const vacs = periodosDe(vacaciones, c).filter(v => v.hasta >= todayStr()); const vacOpen = vacAbierto === c.id; return (
+                <React.Fragment key={c.id}>
+                <tr style={{ background:BRAND.navy, borderBottom:`1px solid ${BRAND.border}` }}>
                   <td style={{ padding:'8px 12px' }}>
                     <div style={{ fontWeight:500, fontSize:13 }}>{c.nombre}</div>
                     <div style={{ fontSize:11, color:BRAND.muted, marginTop:2 }}>{c.direccion}{c.horario ? ` · 🕐 ${c.horario}` : ''}</div>
+                    {vacs.length > 0 && <div style={{ fontSize:11, color:'#4A9EFF', marginTop:3 }}>Vacaciones {vacs.map(textoPeriodo).join(' y ')}</div>}
                   </td>
                   <td style={{ padding:'8px 12px' }}>
                     {c.seccion === 'SABADOS'
@@ -1940,6 +1980,10 @@ function ColectasInner({ soloArribos = false, irA }) {
                         style={{ padding:'3px 10px', borderRadius:6, border:`1px solid ${c.fija?'#F5C044':'rgba(255,255,255,0.15)'}`, background:c.fija?'rgba(245,192,68,0.12)':'none', color:c.fija?'#F5C044':BRAND.muted, fontSize:11, cursor:'pointer', fontWeight:c.fija?700:400 }}>
                         {c.fija ? '📌 Fija' : '📌 Fijar'}
                       </button>
+                      <button onClick={() => abrirVacaciones(c)} aria-expanded={vacOpen} title="Cargar desde qué día hasta qué día no opera"
+                        style={{ padding:'3px 10px', borderRadius:6, border:`1px solid ${vacs.length || vacOpen ? '#4A9EFF' : BRAND.border}`, background: vacs.length ? 'rgba(74,158,255,0.12)' : 'none', color: vacs.length || vacOpen ? '#4A9EFF' : BRAND.muted, fontSize:11, cursor:'pointer' }}>
+                        Vacaciones
+                      </button>
                       <button onClick={() => editCliente(c)}
                         style={{ padding:'3px 10px', borderRadius:6, border:`1px solid ${BRAND.border}`, background:'none', color:BRAND.muted, fontSize:11, cursor:'pointer' }}>
                         Editar
@@ -1951,7 +1995,42 @@ function ColectasInner({ soloArribos = false, irA }) {
                     </div>
                   </td>
                 </tr>
-              ))}
+                {vacOpen && (
+                  <tr style={{ background:'rgba(74,158,255,0.06)', borderBottom:`1px solid ${BRAND.border}` }}>
+                    <td colSpan={6} style={{ padding:'12px' }}>
+                      <div style={{ fontSize:13, fontWeight:600, marginBottom:4 }}>Vacaciones de {c.nombre}</div>
+                      <div style={{ fontSize:12, color:BRAND.muted, marginBottom:10 }}>Esos días figura con ✕ en Colectas y el bot no le escribe. Las dos fechas inclusive.</div>
+                      {vacs.map(v => (
+                        <div key={v.id} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8, fontSize:13 }}>
+                          <span style={{ color:'#4A9EFF' }}>No opera {textoPeriodo(v)}</span>
+                          {v.cliente_id === c.id
+                            ? <button type="button" disabled={vacGuardando} onClick={() => quitarVacaciones(v)}
+                                style={{ padding:'4px 10px', borderRadius:6, border:'1px solid rgba(232,97,95,0.3)', background:'none', color:'#E8615F', fontSize:12, cursor:'pointer' }}>Quitar</button>
+                            : <span style={{ fontSize:12, color:BRAND.muted }}>Se cambia desde la ficha de semana</span>}
+                        </div>
+                      ))}
+                      <div style={{ display:'flex', gap:10, alignItems:'flex-end', flexWrap:'wrap' }}>
+                        {[['desde','Desde'],['hasta','Hasta']].map(([k, lbl]) => (
+                          <label key={k} style={{ fontSize:12, color:BRAND.muted }}>
+                            <span style={{ display:'block', marginBottom:4 }}>{lbl}</span>
+                            <input type="date" value={vacForm[k]} min={k === 'hasta' ? vacForm.desde || undefined : undefined}
+                              onChange={e => { const val = e.target.value; setVacForm(p => ({ ...p, [k]: val })); setVacError(''); }}
+                              style={{ ...inpSt, height:36, boxSizing:'border-box', fontSize:13, colorScheme:'dark' }} />
+                          </label>
+                        ))}
+                        <button type="button" disabled={vacGuardando} onClick={() => guardarVacaciones(c)}
+                          style={{ height:36, padding:'0 16px', borderRadius:10, border:'none', background:BRAND.teal, color:'#0d1b2a', fontWeight:700, fontSize:13, cursor:'pointer', opacity: vacGuardando ? 0.6 : 1 }}>
+                          {vacGuardando ? 'Guardando…' : 'Guardar vacaciones'}
+                        </button>
+                        <button type="button" onClick={() => setVacAbierto(null)}
+                          style={{ height:36, padding:'0 14px', borderRadius:10, border:`1px solid ${BRAND.border}`, background:'none', color:BRAND.muted, fontSize:13, cursor:'pointer' }}>Cerrar</button>
+                      </div>
+                      {vacError && <div role="alert" style={{ fontSize:12, color:'#F87171', marginTop:8 }}>{vacError}</div>}
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
+              ); })}
               {filtrados.length === 0 && (
                 <tr><td colSpan={6} style={{ padding:'2rem', textAlign:'center', color:BRAND.muted }}>Sin clientes para este filtro.</td></tr>
               )}
