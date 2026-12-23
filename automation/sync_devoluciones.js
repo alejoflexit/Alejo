@@ -3,12 +3,13 @@
 // Dos trabajos, en la misma sesión de LightData:
 //  1) PROCESAR: remitos firmados que el equipo subió en la app (remitos_devolucion.estado='procesando').
 //     Hace en LightData lo mismo que el botón "Procesar" de Devoluciones: marca devuelto (operador 1)
-//     y pasa cada envío a estado 14 "Devuelto al cliente" (operador 3). Después verifica en la ficha.
+//     y pasa cada envío a estado 14 "Devuelto al cliente" (setEstadoMasivo). Después verifica en la ficha.
 //  2) SYNC: baja el listado de Devoluciones desde DEV_DESDE, marca los que tienen chofer
 //     "devuelto deposito" y completa fechas con la ficha (cancelado, retiro, ingreso a depósito).
 //
 // Escribe SOLO en devoluciones, remitos_devolucion y devoluciones_sync. No toca otras tablas.
 
+const { randomBytes } = require('crypto');
 const puppeteer = require('puppeteer-core');
 const chromium = require('@sparticuz/chromium');
 const { tipoDe, datosFicha, fechaLD, CHOFER_DEPOSITO, ESTADO } = require('./devolucionesShared');
@@ -91,18 +92,38 @@ async function fichas(page, dids) {
   return out;
 }
 
+// Cambia el estado igual que la pantalla "Estados masivos" (operador setEstadoMasivo). Reemplaza al operador 3 de
+// Devoluciones, que desde el 22/12/2026 contesta 409 "El servicio no confirmo el estado" y no cambia nada.
+// Devuelve { did: motivo } de los que LightData no cambió (ej. un "Entregado" no admite pasar a "Devuelto al cliente").
+async function estadoMasivo(page, dids, estado) {
+  const motivos = {};
+  const fecha = new Date().toLocaleString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }); // AAAA-MM-DD HH:MM:SS
+  for (let i = 0; i < dids.length; i += 20) {
+    const parte = dids.slice(i, i + 20);
+    const campos = [['operador', 'setEstadoMasivo'], ['estado', estado]];
+    for (const d of parte) campos.push(['envios[]', d], [`eventos[${d}][fecha]`, fecha], [`eventos[${d}][eventId]`, `web-${randomBytes(16).toString('hex')}`]);
+    const r = await postLD(page, 'modules/envios/alta/controlador.php', campos);
+    let j = null; try { j = JSON.parse(r.texto); } catch { /* */ }
+    console.log(`  Estado ${estado} a ${parte.length} envíos → HTTP ${r.status} ${String((j && j.mensaje) || r.texto).replace(/\s+/g, ' ').slice(0, 300)}`);
+    if (!j) { for (const d of parte) motivos[d] = `HTTP ${r.status}`; continue; }
+    for (const x of j.resultados || []) if (x && x.resultado === 'error') motivos[Number(x.id)] = String(x.mensaje || 'rechazado').slice(0, 120);
+  }
+  return motivos;
+}
+
 // ---------- 1) PROCESAR REMITOS FIRMADOS ----------
 async function procesarRemitos(page) {
   const remitos = await sb('remitos_devolucion?estado=eq.procesando&select=id,codigo,dids&order=id');
   if (!remitos.length) { console.log('Sin remitos para procesar'); return 0; }
-  // Id del usuario logueado: el mismo que usa la reasignación. Antes se leía el primer "quien": N del HTML, pero desde el
-  // 22/12/2026 ese primero es 0 y LightData ignoraba el pase a "Devuelto al cliente" sin avisar.
+  // Id del usuario logueado: el mismo que usa la reasignación. Antes se leía el primer "quien": N del HTML,
+  // que en la página actual es 0.
   const quien = await usuarioLD(page);
   if (!quien) throw new Error('LightData devolvió usuario 0: no se procesan remitos');
 
   for (const rem of remitos) {
     const dids = (rem.dids || []).map(Number).filter(Boolean);
     const resultado = { ya_estaban: [], ok: [], fallo: [] };
+    const motivos = {}; // did -> lo que contestó LightData si no lo cambió
     try {
       const antes = await fichas(page, dids);
       const pendientes = dids.filter((d) => Number(antes[d]?.header?.estado_envio) !== ESTADO.DEVUELTO_CLIENTE);
@@ -112,17 +133,14 @@ async function procesarRemitos(page) {
         const r1 = await postLD(page, 'modules/envios/devoluciones/procesar_listado.php',
           [['operador', 1], ...pendientes.map((d) => ['dids[]', d]), ['observacion', obs], ['quien', quien]]);
         if (r1.status !== 200) throw new Error(`marcar devuelto → HTTP ${r1.status}`);
-        for (const d of pendientes) {
-          const r3 = await postLD(page, 'modules/envios/devoluciones/procesar_listado.php', [['operador', 3], ['did', d], ['quien', quien]]);
-          console.log(`  ${d} → devuelto al cliente: HTTP ${r3.status} ${String(r3.texto).replace(/\s+/g, ' ').slice(0, 200)}`);
-        }
+        Object.assign(motivos, await estadoMasivo(page, pendientes, ESTADO.DEVUELTO_CLIENTE));
         const despues = await fichas(page, pendientes);
         for (const d of pendientes) (Number(despues[d]?.header?.estado_envio) === ESTADO.DEVUELTO_CLIENTE ? resultado.ok : resultado.fallo).push(d);
       }
       const bien = resultado.fallo.length === 0;
       await sb(`remitos_devolucion?id=eq.${rem.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
         estado: bien ? 'devuelto' : 'error', procesado_at: new Date().toISOString(), resultado,
-        error: bien ? null : `${resultado.fallo.length} envío(s) no quedaron en "Devuelto al cliente": ${resultado.fallo.join(', ')}`,
+        error: bien ? null : `${resultado.fallo.length} envío(s) no quedaron en "Devuelto al cliente": ${resultado.fallo.map((d) => (motivos[d] ? `${d} (${motivos[d]})` : d)).join(', ')}`,
       }) });
       // Reflejo inmediato en la tabla de seguimiento (el sync lo confirma después)
       const okIds = [...resultado.ok, ...resultado.ya_estaban];
