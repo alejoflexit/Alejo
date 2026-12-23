@@ -95,12 +95,10 @@ async function fichas(page, dids) {
 async function procesarRemitos(page) {
   const remitos = await sb('remitos_devolucion?estado=eq.procesando&select=id,codigo,dids&order=id');
   if (!remitos.length) { console.log('Sin remitos para procesar'); return 0; }
-  // "quien" = id del usuario logueado; LightData lo imprime en el script de la página.
-  const quien = await page.evaluate(() => {
-    for (const s of document.scripts) { const m = /"quien":\s*(\d+)/.exec(s.textContent || ''); if (m) return m[1]; }
-    return null;
-  });
-  if (!quien) throw new Error('No encontré el usuario de LightData (quien) en la página');
+  // Id del usuario logueado: el mismo que usa la reasignación. Antes se leía el primer "quien": N del HTML, pero desde el
+  // 22/12/2026 ese primero es 0 y LightData ignoraba el pase a "Devuelto al cliente" sin avisar.
+  const quien = await usuarioLD(page);
+  if (!quien) throw new Error('LightData devolvió usuario 0: no se procesan remitos');
 
   for (const rem of remitos) {
     const dids = (rem.dids || []).map(Number).filter(Boolean);
@@ -115,7 +113,8 @@ async function procesarRemitos(page) {
           [['operador', 1], ...pendientes.map((d) => ['dids[]', d]), ['observacion', obs], ['quien', quien]]);
         if (r1.status !== 200) throw new Error(`marcar devuelto → HTTP ${r1.status}`);
         for (const d of pendientes) {
-          await postLD(page, 'modules/envios/devoluciones/procesar_listado.php', [['operador', 3], ['did', d], ['quien', quien]]);
+          const r3 = await postLD(page, 'modules/envios/devoluciones/procesar_listado.php', [['operador', 3], ['did', d], ['quien', quien]]);
+          console.log(`  ${d} → devuelto al cliente: HTTP ${r3.status} ${String(r3.texto).replace(/\s+/g, ' ').slice(0, 200)}`);
         }
         const despues = await fichas(page, pendientes);
         for (const d of pendientes) (Number(despues[d]?.header?.estado_envio) === ESTADO.DEVUELTO_CLIENTE ? resultado.ok : resultado.fallo).push(d);
