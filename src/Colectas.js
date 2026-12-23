@@ -392,17 +392,12 @@ function ColectasInner({ soloArribos = false, irA }) {
   // Modo vacaciones (tabla colectas_vacaciones). La base marca los días en rojo; al guardar o quitar
   // un período se vuelve a leer el día (vacVersion) para que la tabla lo muestre al toque.
   const [vacaciones, setVacaciones] = useState([]);
-  const [vacAbierto, setVacAbierto] = useState(null); // id del cliente con el panel abierto
   const [vacForm, setVacForm] = useState({ desde:'', hasta:'' });
   const [vacError, setVacError] = useState('');
   const [vacGuardando, setVacGuardando] = useState(false);
   const cargarVacaciones = useCallback(() => sbFetch('colectas_vacaciones?select=id,cliente_id,desde,hasta&order=desde.asc')
     .then(rows => setVacaciones(rows || [])).catch(() => {}), []);
   useEffect(() => { cargarVacaciones(); }, [fecha, cargarVacaciones]);
-  const abrirVacaciones = (c) => {
-    setVacAbierto(prev => (prev === c.id ? null : c.id));
-    setVacForm({ desde: todayStr(), hasta:'' }); setVacError('');
-  };
   const cambiarVacaciones = async (accion) => {
     setVacGuardando(true); setVacError('');
     try {
@@ -416,12 +411,13 @@ function ColectasInner({ soloArribos = false, irA }) {
   };
   const guardarVacaciones = async (c) => {
     const err = validarPeriodo(vacForm.desde, vacForm.hasta, periodosDe(vacaciones, c), todayStr());
-    if (err) { setVacError(err); return; }
+    if (err) { setVacError(err); return false; }
     const ok = await cambiarVacaciones(() => sbFetch('colectas_vacaciones', {
       method:'POST', headers:{ 'Prefer':'return=minimal' },
       body: JSON.stringify({ cliente_id: c.id, desde: vacForm.desde, hasta: vacForm.hasta, creado_por: getSession()?.nombre || null }),
     }));
     if (ok) setVacForm({ desde:'', hasta:'' });
+    return ok;
   };
   const quitarVacaciones = (v) => cambiarVacaciones(() => sbFetch(`colectas_vacaciones?id=eq.${v.id}`, { method:'DELETE', headers:{ 'Prefer':'return=minimal' } }));
 
@@ -856,6 +852,11 @@ function ColectasInner({ soloArribos = false, irA }) {
 
   // Save cliente
   const saveCliente = async () => {
+    // Si dejó un período de vacaciones escrito sin tocar "Agregar vacaciones", se guarda igual con la ficha
+    if (editId && vacForm.hasta) {
+      const cli = clientes.find(x => x.id === editId);
+      if (cli && !(await guardarVacaciones(cli))) return;
+    }
     const payload = {
       ...clienteForm,
       horario: clienteForm.horario || null,
@@ -935,6 +936,7 @@ function ColectasInner({ soloArribos = false, irA }) {
     setClienteForm({ nombre:c.nombre, direccion:c.direccion, zona_barrio:c.zona_barrio||'', seccion:c.seccion, horario:c.horario??'', monto:c.monto??'', activo:c.activo, chat_id:c.chat_id||'', opera_sabados:!!c.opera_sabados, vehiculo:c.vehiculo||'', zona_sabado:c.zona_sabado||'', lat:c.lat??null, lng:c.lng??null, geo_fuente:c.geo_fuente??null, geo_direccion:c.geo_direccion??null });
     setPreciosForm(preciosRows.filter(r => String(r.cliente_id) === String(c.id)).map(r => ({ chofer: r.chofer, monto: String(r.monto) })));
     setPreciosError('');
+    setVacForm({ desde: todayStr(), hasta:'' }); setVacError('');
     setShowForm(true); setMapaForm(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1863,6 +1865,44 @@ function ColectasInner({ soloArribos = false, irA }) {
               {preciosError && <div style={{ fontSize:12, color:'#F87171', marginTop:8 }}>{preciosError}</div>}
             </div>
 
+            {/* Modo vacaciones (23/12/2026): días que el cliente no opera. Se guarda al toque, o con "Guardar cambios". */}
+            <div style={{ marginTop:14, paddingTop:14, borderTop:`1px solid ${BRAND.border}` }}>
+              <div style={{ display:'flex', alignItems:'baseline', gap:10, flexWrap:'wrap', marginBottom:8 }}>
+                <div style={{ ...lblSt, marginBottom:0 }}>Vacaciones</div>
+                <span style={{ fontSize:12, color:BRAND.muted }}>Esos días figura con ✕ en Colectas y el bot no le escribe. Las dos fechas inclusive.</span>
+              </div>
+              {(() => {
+                const cli = editId && clientes.find(x => x.id === editId);
+                if (!cli) return <div style={{ fontSize:12, color:BRAND.muted }}>Guardá el cliente primero y después cargá sus vacaciones.</div>;
+                return (<>
+                  {periodosDe(vacaciones, cli).filter(v => v.hasta >= todayStr()).map(v => (
+                    <div key={v.id} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8, fontSize:13 }}>
+                      <span style={{ color:'#4A9EFF' }}>No opera {textoPeriodo(v)}</span>
+                      {v.cliente_id === cli.id
+                        ? <button type="button" disabled={vacGuardando} onClick={() => quitarVacaciones(v)}
+                            style={{ padding:'4px 10px', borderRadius:6, border:'1px solid rgba(232,97,95,0.3)', background:'none', color:'#E8615F', fontSize:12, cursor:'pointer' }}>Quitar</button>
+                        : <span style={{ fontSize:12, color:BRAND.muted }}>Se cambia desde la ficha de semana</span>}
+                    </div>
+                  ))}
+                  <div style={{ display:'flex', gap:10, alignItems:'flex-end', flexWrap:'wrap' }}>
+                    {[['desde','Desde'],['hasta','Hasta']].map(([k, lbl]) => (
+                      <label key={k} style={{ fontSize:12, color:BRAND.muted }}>
+                        <span style={{ display:'block', marginBottom:4 }}>{lbl}</span>
+                        <input type="date" value={vacForm[k]} min={k === 'hasta' ? vacForm.desde || undefined : undefined}
+                          onChange={e => { const val = e.target.value; setVacForm(p => ({ ...p, [k]: val })); setVacError(''); }}
+                          style={{ ...ctlSt, width:160, colorScheme:'dark' }} />
+                      </label>
+                    ))}
+                    <button type="button" disabled={vacGuardando} onClick={() => guardarVacaciones(cli)}
+                      style={{ height:36, padding:'0 14px', borderRadius:10, border:'1px solid #4A9EFF', background:'rgba(74,158,255,0.12)', color:'#4A9EFF', fontWeight:600, fontSize:13, cursor:'pointer', opacity: vacGuardando ? 0.6 : 1 }}>
+                      {vacGuardando ? 'Guardando…' : 'Agregar vacaciones'}
+                    </button>
+                  </div>
+                  {vacError && <div role="alert" style={{ fontSize:12, color:'#F87171', marginTop:8 }}>{vacError}</div>}
+                </>);
+              })()}
+            </div>
+
             {/* Cuentas en LightData (25/11/2026): para el control de colectas de Arribos. Un cliente puede tener
                 varias cuentas. Se guarda al toque (no espera a "Guardar"). */}
             <div style={{ marginTop:14, paddingTop:14, borderTop:`1px solid ${BRAND.border}` }}>
@@ -1947,9 +1987,8 @@ function ColectasInner({ soloArribos = false, irA }) {
               </tr>
             </thead>
             <tbody>
-              {filtrados.map(c => { const vacs = periodosDe(vacaciones, c).filter(v => v.hasta >= todayStr()); const vacOpen = vacAbierto === c.id; return (
-                <React.Fragment key={c.id}>
-                <tr style={{ background:BRAND.navy, borderBottom:`1px solid ${BRAND.border}` }}>
+              {filtrados.map(c => { const vacs = periodosDe(vacaciones, c).filter(v => v.hasta >= todayStr()); return (
+                <tr key={c.id} style={{ background:BRAND.navy, borderBottom:`1px solid ${BRAND.border}` }}>
                   <td style={{ padding:'8px 12px' }}>
                     <div style={{ fontWeight:500, fontSize:13 }}>{c.nombre}</div>
                     <div style={{ fontSize:11, color:BRAND.muted, marginTop:2 }}>{c.direccion}{c.horario ? ` · 🕐 ${c.horario}` : ''}</div>
@@ -1980,10 +2019,6 @@ function ColectasInner({ soloArribos = false, irA }) {
                         style={{ padding:'3px 10px', borderRadius:6, border:`1px solid ${c.fija?'#F5C044':'rgba(255,255,255,0.15)'}`, background:c.fija?'rgba(245,192,68,0.12)':'none', color:c.fija?'#F5C044':BRAND.muted, fontSize:11, cursor:'pointer', fontWeight:c.fija?700:400 }}>
                         {c.fija ? '📌 Fija' : '📌 Fijar'}
                       </button>
-                      <button onClick={() => abrirVacaciones(c)} aria-expanded={vacOpen} title="Cargar desde qué día hasta qué día no opera"
-                        style={{ padding:'3px 10px', borderRadius:6, border:`1px solid ${vacs.length || vacOpen ? '#4A9EFF' : BRAND.border}`, background: vacs.length ? 'rgba(74,158,255,0.12)' : 'none', color: vacs.length || vacOpen ? '#4A9EFF' : BRAND.muted, fontSize:11, cursor:'pointer' }}>
-                        Vacaciones
-                      </button>
                       <button onClick={() => editCliente(c)}
                         style={{ padding:'3px 10px', borderRadius:6, border:`1px solid ${BRAND.border}`, background:'none', color:BRAND.muted, fontSize:11, cursor:'pointer' }}>
                         Editar
@@ -1995,41 +2030,6 @@ function ColectasInner({ soloArribos = false, irA }) {
                     </div>
                   </td>
                 </tr>
-                {vacOpen && (
-                  <tr style={{ background:'rgba(74,158,255,0.06)', borderBottom:`1px solid ${BRAND.border}` }}>
-                    <td colSpan={6} style={{ padding:'12px' }}>
-                      <div style={{ fontSize:13, fontWeight:600, marginBottom:4 }}>Vacaciones de {c.nombre}</div>
-                      <div style={{ fontSize:12, color:BRAND.muted, marginBottom:10 }}>Esos días figura con ✕ en Colectas y el bot no le escribe. Las dos fechas inclusive.</div>
-                      {vacs.map(v => (
-                        <div key={v.id} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8, fontSize:13 }}>
-                          <span style={{ color:'#4A9EFF' }}>No opera {textoPeriodo(v)}</span>
-                          {v.cliente_id === c.id
-                            ? <button type="button" disabled={vacGuardando} onClick={() => quitarVacaciones(v)}
-                                style={{ padding:'4px 10px', borderRadius:6, border:'1px solid rgba(232,97,95,0.3)', background:'none', color:'#E8615F', fontSize:12, cursor:'pointer' }}>Quitar</button>
-                            : <span style={{ fontSize:12, color:BRAND.muted }}>Se cambia desde la ficha de semana</span>}
-                        </div>
-                      ))}
-                      <div style={{ display:'flex', gap:10, alignItems:'flex-end', flexWrap:'wrap' }}>
-                        {[['desde','Desde'],['hasta','Hasta']].map(([k, lbl]) => (
-                          <label key={k} style={{ fontSize:12, color:BRAND.muted }}>
-                            <span style={{ display:'block', marginBottom:4 }}>{lbl}</span>
-                            <input type="date" value={vacForm[k]} min={k === 'hasta' ? vacForm.desde || undefined : undefined}
-                              onChange={e => { const val = e.target.value; setVacForm(p => ({ ...p, [k]: val })); setVacError(''); }}
-                              style={{ ...inpSt, height:36, boxSizing:'border-box', fontSize:13, colorScheme:'dark' }} />
-                          </label>
-                        ))}
-                        <button type="button" disabled={vacGuardando} onClick={() => guardarVacaciones(c)}
-                          style={{ height:36, padding:'0 16px', borderRadius:10, border:'none', background:BRAND.teal, color:'#0d1b2a', fontWeight:700, fontSize:13, cursor:'pointer', opacity: vacGuardando ? 0.6 : 1 }}>
-                          {vacGuardando ? 'Guardando…' : 'Guardar vacaciones'}
-                        </button>
-                        <button type="button" onClick={() => setVacAbierto(null)}
-                          style={{ height:36, padding:'0 14px', borderRadius:10, border:`1px solid ${BRAND.border}`, background:'none', color:BRAND.muted, fontSize:13, cursor:'pointer' }}>Cerrar</button>
-                      </div>
-                      {vacError && <div role="alert" style={{ fontSize:12, color:'#F87171', marginTop:8 }}>{vacError}</div>}
-                    </td>
-                  </tr>
-                )}
-                </React.Fragment>
               ); })}
               {filtrados.length === 0 && (
                 <tr><td colSpan={6} style={{ padding:'2rem', textAlign:'center', color:BRAND.muted }}>Sin clientes para este filtro.</td></tr>
