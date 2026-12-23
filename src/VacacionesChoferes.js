@@ -1,4 +1,4 @@
-// Franja fija de la Tiquetera: qué choferes están de vacaciones hoy y quiénes se van próximamente.
+// Franja fija de la Pizarra: qué choferes están de vacaciones hoy y quiénes se van próximamente.
 // Tabla choferes_vacaciones (chofer, desde, hasta, nota). Es informativa: no cambia Colectas ni Liquidaciones.
 import { useState, useEffect, useCallback } from "react";
 import { sbFetch, todayStr, normNombre, cargarChoferesFull } from "./colectasShared";
@@ -90,12 +90,12 @@ export default function VacacionesChoferes() {
       {renglon("Próximas", proximas, AZUL, textoPeriodo)}
       {form && (
         <form onSubmit={guardar} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 10, marginTop: 12, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.1)" }}>
-          <datalist id="tk-choferes-vac">{choferes.map(c => <option key={c} value={c} />)}</datalist>
+          <datalist id="fx-choferes-vac">{choferes.map(c => <option key={c} value={c} />)}</datalist>
           {[["chofer", "Chofer", "text", 220], ["desde", "Desde", "date", 150], ["hasta", "Hasta", "date", 150], ["nota", "Nota (opcional)", "text", 200]].map(([k, lbl, type, w]) => (
             <label key={k} style={{ fontSize: 12, color: TENUE }}>
               <span style={{ display: "block", marginBottom: 4 }}>{lbl}</span>
               <input type={type} value={form[k]} autoFocus={k === "chofer"} maxLength={type === "text" ? 60 : undefined}
-                list={k === "chofer" ? "tk-choferes-vac" : undefined} placeholder={k === "chofer" ? "Escribí el nombre" : k === "nota" ? "Ej.: lo cubre Juan" : undefined}
+                list={k === "chofer" ? "fx-choferes-vac" : undefined} placeholder={k === "chofer" ? "Escribí el nombre" : k === "nota" ? "Ej.: lo cubre Juan" : undefined}
                 min={k === "hasta" ? form.desde || undefined : undefined}
                 onChange={e => { const val = e.target.value; setForm(p => ({ ...p, [k]: val })); setError(""); }}
                 style={{ ...inp, width: w, maxWidth: "100%" }} />

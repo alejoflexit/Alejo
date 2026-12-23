@@ -1,4 +1,4 @@
--- Vacaciones de choferes: se cargan y se ven en la franja fija de la Tiquetera.
+-- Vacaciones de choferes: se cargan y se ven en la franja fija de la Pizarra.
 -- Aplicada en producción el 23/12/2026.
 create table public.choferes_vacaciones (
   id bigint generated always as identity primary key,

@@ -14,6 +14,7 @@ import {
   useObjetivosRealtime, aplicarCambioObjetivo,
   cargarBackups, crearBackup, patchBackup, borrarBackup, useBackupsRealtime,
 } from './colectasShared';
+import VacacionesChoferes from './VacacionesChoferes';
 
 // Alto del encabezado de los paneles del pie (Objetivos y Backups). Los dos comparten esta
 // constante: si difieren, los títulos no arrancan a la misma altura y la fila queda coja.
@@ -1349,6 +1350,9 @@ function PizarraInner({ usuario }) {
           <button onClick={() => setError('')} style={{ background: 'none', border: 'none', color: ROJO, cursor: 'pointer', fontSize: 16 }}>✕</button>
         </div>
       )}
+
+      {/* Franja fija: choferes de vacaciones hoy y próximos (pedido de Alejo 23/12/2026) */}
+      <VacacionesChoferes />
 
       {loading ? (
         <div style={{ color: BRAND.muted, padding: '3rem', textAlign: 'center' }}>Cargando…</div>
