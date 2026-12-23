@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { login, logout, getSession, authedFetch, getToken } from "./auth";
 import { FX_FONT } from "./theme";
 import { bridgeFetch } from './bridge';
+import VacacionesChoferes from "./VacacionesChoferes";
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_yYrDNXJECjKQJaa7xx4dww_iwugKOnI";
@@ -744,6 +745,8 @@ export default function Tiquetera() {
         }`}</style>
 
       {error && <div style={{ background: "rgba(232,97,95,0.15)", color: "#E8615F", border: "1px solid rgba(232,97,95,0.3)", padding: "10px 14px", borderRadius: 10, fontSize: 13, marginBottom: "1rem" }}>{error}</div>}
+
+      <VacacionesChoferes />
 
       {abiertosViejos > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderRadius: 10, border: "1px solid rgba(74,158,255,0.4)", background: "rgba(74,158,255,0.08)", fontSize: 14, marginBottom: "1rem" }}>
