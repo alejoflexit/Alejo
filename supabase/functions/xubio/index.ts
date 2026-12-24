@@ -300,6 +300,20 @@ Deno.serve(async (req) => {
         if (cuit.length !== 11) return responder(200, { ok: false, error: "CUIT inválido" });
         return responder(200, await consultarSuelta(tk.token!, cuit, [].concat(pedido.nombres || [])));
       }
+      if (pedido.accion === "diagnostico_suelta") {
+        // Solo lectura: qué parámetros acepta el listado de compras y qué rango de fechas devuelve.
+        const sw = await (await fetch(`${XUBIO}/swagger.json`)).json();
+        const params = Object.fromEntries(["/comprobanteCompraBean", "/ProveedorBean"].map((r) => [r, sw.paths?.[r]?.get?.parameters]));
+        const pruebas: Record<string, unknown> = {};
+        for (const q of ([] as string[]).concat(pedido.consultas || [""]).slice(0, 8)) {
+          if (!/^(\?[\w=&.%-]*)?$/.test(q)) continue;
+          const r = await getXubio(tk.token!, `/comprobanteCompraBean${q}`);
+          const l = Array.isArray(r.cuerpo) ? r.cuerpo : [];
+          const fs = l.map((x: any) => String(x.fecha)).sort();
+          pruebas[q || "(sin filtro)"] = { status: r.status, cantidad: l.length, desde: fs[0], hasta: fs[fs.length - 1], headers: r.headers, error: l.length ? undefined : r.cuerpo };
+        }
+        return responder(200, { ok: true, params, pruebas });
+      }
       if (pedido.accion === "cargar_suelta") return responder(200, await cargarSuelta(tk.token!, pedido.factura));
       return responder(400, { ok: false, error: "Acción desconocida" });
     } catch (e) {
