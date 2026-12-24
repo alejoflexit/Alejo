@@ -42,6 +42,9 @@ export function congelarFila(fila, cierre) {
     montoEnVivo: fila.monto, // para el aviso ⚠️ de entregas nuevas
     precioFijo: null, // el precio que se muestra sale de monto/cantidad guardados, no de Config
     congelada: true,
+    pagado: !!cierre.pagado, // lo marca Adrián en Pagar; un pago dividido cuenta recién con todas las partes pagas
+    pagoVia: cierre.pagado_via || null,
+    partes: Array.isArray(cierre.pagos) && cierre.pagos.length > 1 ? cierre.pagos : null,
   };
 }
 
@@ -75,14 +78,33 @@ export function congelarFilas(filas, cierres) {
   return out;
 }
 
-// Para el Excel: lo confirmado por un lado, lo que nunca se confirmó por otro. Si todavía no hay
-// NADIE confirmado (export temprano), no hay nada que separar y van todas juntas.
-export function separarSinConfirmar(filas) {
-  if (!filas.some(f => f.congelada)) return { filas, sinConfirmar: [] };
-  return { filas: filas.filter(f => f.congelada), sinConfirmar: filas.filter(f => !f.congelada) };
+// "Liquidado" = lo que se pagó (Alejo, 23/12). Lo demás se muestra al lado, sin sumar.
+export function separarPorPago(filas) {
+  return {
+    pagadas: filas.filter(f => f.congelada && f.pagado),
+    sinPagar: filas.filter(f => f.congelada && !f.pagado),
+    sinConfirmar: filas.filter(f => !f.congelada),
+  };
 }
 
-export function totalesDe(filas) {
-  const suma = arr => arr.reduce((s, f) => s + (f.total || 0), 0);
-  return { total: suma(filas), transferencia: suma(filas.filter(f => f.factura)), efectivo: suma(filas.filter(f => !f.factura)) };
+export const sumaTotal = filas => filas.reduce((s, f) => s + (f.total || 0), 0);
+
+// Total de las filas pagadas y por dónde salió. Un pago dividido reparte cada parte en su medio; si
+// las partes no suman justo el total (redondeo), la diferencia va a la primera.
+export function resumenPagado(pagadas) {
+  const r = { total: 0, transferencia: 0, efectivo: 0, galicia: 0, mercadopago: 0, otros: 0 };
+  pagadas.forEach(f => {
+    const total = f.total || 0;
+    const partes = f.partes
+      ? f.partes.map(p => ({ via: p.via, monto: Number(p.monto) || 0 }))
+      : [{ via: f.factura ? f.pagoVia : 'efectivo', monto: total }];
+    partes[0].monto += total - partes.reduce((s, p) => s + p.monto, 0);
+    r.total += total;
+    partes.forEach(({ via, monto }) => {
+      if (via === 'efectivo') { r.efectivo += monto; return; }
+      r.transferencia += monto;
+      r[via === 'galicia' || via === 'mercadopago' ? via : 'otros'] += monto;
+    });
+  });
+  return r;
 }

@@ -7,7 +7,7 @@ import { login, logout, getSession, authedFetch } from './auth';
 import PagosPagador from './PagosPagador';
 import LiqWhatsapp from './LiqWhatsapp';
 import { montoColecta, cargarPreciosChofer } from './colectasShared';
-import { norm, congelarFilas, separarSinConfirmar, totalesDe } from './liquidacionCierreShared';
+import { norm, congelarFilas, separarPorPago, resumenPagado, sumaTotal } from './liquidacionCierreShared';
 import { FX_FONT } from "./theme";
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
@@ -585,6 +585,21 @@ async function pushOverrideDelta(lunes, tipo, prevObj, nextObj) {
   } catch (e) { return e; }
 }
 
+// Ajustes que NO llegaron a la nube por falta de conexión ("tipo|clave"). Son los únicos que ameritan
+// el cartel "ajustes de este navegador": una copia local vieja no es un pendiente (23/12).
+const pendKey = lunes => `pagos_ov_pend_${lunes}`;
+function loadPendientes(lunes) {
+  try { return new Set(JSON.parse(localStorage.getItem(pendKey(lunes)) || '[]')); } catch { return new Set(); }
+}
+function marcarPendientes(lunes, tipo, prev, next, pendiente) {
+  const p = prev || {}, n = next || {}, set = loadPendientes(lunes);
+  for (const k of new Set([...Object.keys(p), ...Object.keys(n)])) {
+    if (JSON.stringify(p[k]) === JSON.stringify(n[k])) continue;
+    if (pendiente) set.add(`${tipo}|${k}`); else set.delete(`${tipo}|${k}`);
+  }
+  try { if (set.size) localStorage.setItem(pendKey(lunes), JSON.stringify([...set])); else localStorage.removeItem(pendKey(lunes)); } catch { /* sin localStorage */ }
+}
+
 async function loadOverridesRemote(lunes) {
   if (!lunes) return null;
   try {
@@ -693,10 +708,10 @@ function xlMetodo(f, cierrePorCadete) {
 }
 
 async function exportarExcel({ filas: todas, aparte, porDarAlta, semanaLunes, cierrePorCadete }) {
-  // El total del Excel es lo CONFIRMADO: importes guardados, que no cambian si después se toca un
-  // precio. Los que nunca se confirmaron van aparte y no suman (su importe sí es el de hoy).
-  const { filas, sinConfirmar } = separarSinConfirmar(todas);
-  const subtotales = totalesDe(filas);
+  // El total del Excel es lo PAGADO, con los importes guardados al confirmar. Lo confirmado que Adrián
+  // todavía no pagó y lo que nunca se confirmó van en secciones aparte y no suman.
+  const { pagadas: filas, sinPagar, sinConfirmar } = separarPorPago(todas);
+  const resumen = resumenPagado(filas);
   const ExcelJS = await cargarExcelJS();
   const label = fmtSemanaLabel(semanaLunes);
   const header = ['Cadete', 'Cantidad', 'Precio', 'Monto', 'Colecta', 'Ajuste', 'TOTAL', 'Método'];
@@ -755,18 +770,13 @@ async function exportarExcel({ filas: todas, aparte, porDarAlta, semanaLunes, ci
 
   // Totales — con el desglose de las transferencias por banco/billetera, para
   // cuadrar contra el resumen de Galicia y el de Mercado Pago por separado.
-  const porMedio = { galicia: 0, mercadopago: 0, pendiente: 0 };
-  filas.filter(f => f.factura).forEach(f => {
-    const via = xlMetodo(f, cierrePorCadete).via;
-    porMedio[via === 'galicia' || via === 'mercadopago' ? via : 'pendiente'] += (f.total || 0);
-  });
   const totalesRows = [
-    { etiqueta: 'TOTAL GENERAL', valor: subtotales.total, nivel: 0 },
-    { etiqueta: 'Transferencia', valor: subtotales.transferencia, nivel: 0 },
-    { etiqueta: '    Galicia', valor: porMedio.galicia, nivel: 1, via: 'galicia' },
-    { etiqueta: '    Mercado Pago', valor: porMedio.mercadopago, nivel: 1, via: 'mercadopago' },
-    { etiqueta: '    Sin pagar todavía', valor: porMedio.pendiente, nivel: 1, pendiente: true },
-    { etiqueta: 'Efectivo', valor: subtotales.efectivo, nivel: 0 },
+    { etiqueta: 'TOTAL PAGADO', valor: resumen.total, nivel: 0 },
+    { etiqueta: 'Transferencia', valor: resumen.transferencia, nivel: 0 },
+    { etiqueta: '    Galicia', valor: resumen.galicia, nivel: 1, via: 'galicia' },
+    { etiqueta: '    Mercado Pago', valor: resumen.mercadopago, nivel: 1, via: 'mercadopago' },
+    { etiqueta: '    Sin medio cargado', valor: resumen.otros, nivel: 1, pendiente: true },
+    { etiqueta: 'Efectivo', valor: resumen.efectivo, nivel: 0 },
   ].filter(r => r.nivel === 0 || r.valor > 0);
   ws.addRow([]);
   totalesRows.forEach((r, i) => {
@@ -795,20 +805,24 @@ async function exportarExcel({ filas: todas, aparte, porDarAlta, semanaLunes, ci
     row.height = 19;
   };
 
-  if (sinConfirmar.length) {
-    seccion('SIN CONFIRMAR (no suman al total — importe calculado con los precios de hoy)');
+  [
+    [sinPagar, 'CONFIRMADOS SIN PAGAR (no suman al total)', 'Sin pagar'],
+    [sinConfirmar, 'SIN CONFIRMAR (no suman al total — importe calculado con los precios de hoy)', 'Sin confirmar'],
+  ].forEach(([lista, titulo, estado]) => {
+    if (!lista.length) return;
+    seccion(titulo);
     xlHeaderRow(ws, header);
-    sinConfirmar.forEach((f, i) => {
+    lista.forEach((f, i) => {
       const row = ws.addRow([
         f.esFletero ? `${f.nombre} (fletero)` : f.nombre, f.esFletero ? f.colectasCant : f.cantidad,
         f.cantidad ? Math.round((f.monto || 0) / f.cantidad) : null,
         Math.round(f.monto || 0), Math.round(f.colecta || 0), Math.round(f.ajusteTotal || 0),
-        Math.round(f.total || 0), 'Sin confirmar',
+        Math.round(f.total || 0), estado,
       ]);
       xlFilaDatos(row, { moneyCols: MONEY_COLS, intCols: INT_COLS, nCols: N, zebra: i % 2 === 1 });
       if (f.esFletero) row.getCell(2).numFmt = '#,##0" colectas"';
     });
-  }
+  });
 
   if (aparte.length) {
     seccion('PAGOS APARTE (fleteros / no suman al total)');
@@ -1596,7 +1610,12 @@ function PagosInner({ session }) {
             if (JSON.stringify(loc[k]) !== JSON.stringify(rem[k])) difs.push({ tipo, clave: k, local: loc[k], nube: rem[k] });
           }
         }
-        if (difs.length) setConflictoLocal({ difs });
+        // Sin cartel si es solo una copia vieja o si el cadete ya está confirmado: ahí manda la nube.
+        const pend = loadPendientes(lunes);
+        const confirmados = new Set((ci || []).filter(c => c.estado === 'confirmado').map(c => norm(c.cadete)));
+        const reales = difs.filter(d => pend.has(`${d.tipo}|${d.clave}`) && !confirmados.has(d.clave));
+        if (reales.length) setConflictoLocal({ difs: reales });
+        try { localStorage.removeItem(pendKey(lunes)); } catch { /* sin localStorage */ }
         const aplicar = (val, setter, keyFn) => {
           const v = val || {};
           setter(v);
@@ -1717,12 +1736,13 @@ function PagosInner({ session }) {
   // y el aviso lo dice explícitamente.
   const persistirDelta = useCallback((tipo, prev, next, setter) => {
     pushOverrideDelta(semanaLunes, tipo, prev, next).then(async err => {
-      if (!err) { setSaveWarn(''); return; }
+      if (!err) { setSaveWarn(''); marcarPendientes(semanaLunes, tipo, prev, next, false); return; }
       const remote = await loadOverridesRemote(semanaLunes);
       if (remote) {
         setSaveWarn('⚠️ El ajuste NO se guardó en Supabase (' + String(err.message || err).slice(0, 120) + '). La tabla volvió a los valores guardados en la nube.');
         setter(remote[tipo] || {});
       } else {
+        marcarPendientes(semanaLunes, tipo, prev, next, true);
         setSaveWarn('⚠️ Sin conexión con Supabase: el ajuste quedó SOLO en este navegador. Al recargar con conexión vas a poder subirlo.');
       }
     });
@@ -1835,7 +1855,10 @@ function PagosInner({ session }) {
     ajuste: a.ajuste + (f.ajusteTotal || 0), total: a.total + (f.total || 0),
   }), { monto: 0, colecta: 0, ajuste: 0, total: 0 }), [filasVisibles]);
 
-  const subtotales = useMemo(() => totalesDe(filasOrdenadas), [filasOrdenadas]); // sin los excluidos: no se les paga, no suman
+  // KPIs = solo lo PAGADO por Adrián (23/12): el jefe copia "Liquidado" a su control mensual y suma
+  // aparte la planilla FUERA, así que acá no puede entrar nada que no se haya pagado por la app.
+  const porPago = useMemo(() => separarPorPago(filasOrdenadas), [filasOrdenadas]);
+  const subtotales = useMemo(() => resumenPagado(porPago.pagadas), [porPago]);
 
   // Nombre del alcance activo (para los rótulos de KPIs y de la barra). '' = toda la semana.
   const alcanceLbl = filtroMetodo === 'transferencia' ? 'transferencias' : filtroMetodo === 'efectivo' ? 'efectivo' : '';
@@ -2366,8 +2389,10 @@ function PagosInner({ session }) {
               {/* KPIs ejecutivos — números en blanco, sin verde de fondo */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 12 }}>
                 {(() => {
-                  const nTransf = filasOrdenadas.filter(f => f.factura).length;
-                  const nEfec = filasOrdenadas.length - nTransf;
+                  const nTransf = porPago.pagadas.filter(f => f.factura).length;
+                  const nEfec = porPago.pagadas.length - nTransf;
+                  const aparte = [[porPago.sinPagar, 'confirmado sin pagar'], [porPago.sinConfirmar, 'sin confirmar']]
+                    .filter(([l]) => l.length).map(([l, t]) => ` · aparte ${money(sumaTotal(l))} ${t}`).join('');
                   const pctT = subtotales.total ? Math.round(subtotales.transferencia / subtotales.total * 100) : 0;
                   const pctE = subtotales.total ? Math.round(subtotales.efectivo / subtotales.total * 100) : 0;
                   const pend = Math.max(0, avance.total - avance.confirmados);
@@ -2382,7 +2407,7 @@ function PagosInner({ session }) {
                   // adelante y la otra deja de competir por la atención.
                   const off = { opacity: 0.42 };
                   return [
-                    kpi('Liquidado', money(subtotales.total), `${filasOrdenadas.length} cadete${filasOrdenadas.length === 1 ? '' : 's'}`),
+                    kpi('Liquidado', money(subtotales.total), `${porPago.pagadas.length} pagado${porPago.pagadas.length === 1 ? '' : 's'}${aparte}`),
                     kpi('Transferencia', money(subtotales.transferencia), `${nTransf} pagos · ${pctT}%`, null, filtroMetodo === 'efectivo' ? off : null),
                     kpi('Efectivo', money(subtotales.efectivo), `${nEfec} pagos · ${pctE}%`, null, filtroMetodo === 'transferencia' ? off : null),
                     kpi(alcanceLbl ? `Pendientes · ${alcanceLbl}` : 'Pendientes', pend, pend === 0 ? '✓ todo confirmado' : 'falta confirmar', pend === 0 ? BRAND.teal : BRAND.amber),
