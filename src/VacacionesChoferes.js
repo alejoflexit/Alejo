@@ -10,6 +10,10 @@ const VACIO = { chofer: "", desde: "", hasta: "", nota: "" };
 const inp = { height: 38, padding: "0 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(0,0,0,0.25)", color: "#fff", fontSize: 14, boxSizing: "border-box", colorScheme: "dark" };
 const boton = { height: 38, padding: "0 14px", borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: "pointer" };
 
+// Tocar cualquier parte del casillero de fecha abre el calendario (sin esto, solo lo abre el iconito).
+// Navegadores sin showPicker: queda el comportamiento de siempre.
+const abrirCalendario = (e) => { try { e.currentTarget.showPicker(); } catch { /* no disponible */ } };
+
 export default function VacacionesChoferes() {
   const [filas, setFilas] = useState(null); // null = cargando
   const [choferes, setChoferes] = useState([]);
@@ -96,9 +100,10 @@ export default function VacacionesChoferes() {
               <span style={{ display: "block", marginBottom: 4 }}>{lbl}</span>
               <input type={type} value={form[k]} autoFocus={k === "chofer"} maxLength={type === "text" ? 60 : undefined}
                 list={k === "chofer" ? "fx-choferes-vac" : undefined} placeholder={k === "chofer" ? "Escribí el nombre" : k === "nota" ? "Ej.: lo cubre Juan" : undefined}
+                onClick={type === "date" ? abrirCalendario : undefined}
                 min={k === "hasta" ? form.desde || undefined : undefined}
                 onChange={e => { const val = e.target.value; setForm(p => ({ ...p, [k]: val })); setError(""); }}
-                style={{ ...inp, width: w, maxWidth: "100%" }} />
+                style={{ ...inp, width: w, maxWidth: "100%", cursor: type === "date" ? "pointer" : undefined }} />
             </label>
           ))}
           <button type="submit" disabled={ocupado} style={{ ...boton, border: "none", background: "#1A9E7C", color: "#fff", opacity: ocupado ? 0.6 : 1 }}>{ocupado ? "Guardando…" : "Guardar"}</button>
