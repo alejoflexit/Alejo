@@ -121,11 +121,12 @@ async function buscarProveedor(token: string, lista: any[], cuit: string, nombre
 
 type Ctx = { tarifas: any[]; listaProv: any[]; listaCompras: any[]; porCuit: Map<string, any>; vistos: Set<unknown> };
 
-async function contexto(token: string): Promise<Ctx> {
+// filtro: rango de fechas del listado de compras. Sin filtro Xubio devuelve solo las últimas 1000.
+async function contexto(token: string, filtro = ""): Promise<Ctx> {
   const rt = await svc(`/rest/v1/cadetes_tarifas?select=*`);
   const tarifas = (await leer(rt)) || [];
   const provs = await getXubio(token, "/ProveedorBean");
-  const compras = await getXubio(token, "/comprobanteCompraBean");
+  const compras = await getXubio(token, `/comprobanteCompraBean${filtro}`);
   const ctx: Ctx = {
     tarifas: Array.isArray(tarifas) ? tarifas : [],
     listaProv: Array.isArray(provs.cuerpo) ? provs.cuerpo : [],
@@ -199,12 +200,21 @@ async function cargarSuelta(token: string, f: any) {
   if (!nro || !fe || !(total > 0)) return { ok: false, error: "Falta número, fecha o importe de la factura" };
   const pv = nro[1].padStart(5, "0"), doc = `C-${pv}-${nro[2].padStart(8, "0")}`;
   const fecha = `${fe[3]}-${fe[2].padStart(2, "0")}-${fe[1].padStart(2, "0")}`;
-  const ctx = await contexto(token);
-  if (!ctx.listaProv.length || !ctx.listaCompras.length) return { ok: false, error: "Xubio no devolvió proveedores o compras: no la subo para no duplicar" };
+  const dia = 86_400_000, t = Date.parse(`${fecha}T12:00:00Z`);
+  if (!Number.isFinite(t) || t > Date.now() + 2 * dia || t < Date.now() - 120 * dia) return { ok: false, error: `La fecha ${f.fecha} no parece correcta: revisala` };
+  // Compras desde unos días antes de la factura hasta hoy (por si se cargó a mano con otra fecha).
+  const iso = (x: number) => new Date(x).toISOString().slice(0, 10);
+  const ctx = await contexto(token, `?fechaDesde=${iso(t - 15 * dia)}&fechaHasta=${iso(Date.now() + 15 * dia)}`);
+  if (!ctx.listaProv.length || !ctx.listaCompras.length || ctx.listaCompras.length >= 1000) return { ok: false, error: "Xubio no devolvió la lista completa de compras: no la subo para no duplicar" };
+  // Proveedor ya encontrado otra vez (lo recuerda n8n): se confirma el CUIT en su ficha.
+  if (Number(f.proveedor_id) > 0) {
+    const fi = await getXubio(token, `/ProveedorBean/${Number(f.proveedor_id)}`);
+    if (soloDigitos(fi.cuerpo?.cuit) === cuit) ctx.porCuit.set(cuit, { ...fi.cuerpo, proveedorid: Number(f.proveedor_id) });
+  }
   const prov = await buscarProveedor(token, ctx.listaProv, cuit, [f.emisor, f.chofer], ctx.porCuit, ctx.vistos);
   if (!prov) return { ok: false, error: `El CUIT ${cuit} no está como proveedor en Xubio: hay que crearlo una vez y cargar esta a mano` };
   const provId = prov.proveedorid ?? prov.id ?? prov.ID;
-  const base = { documento: doc, proveedor: prov.nombre, total };
+  const base = { documento: doc, proveedor: prov.nombre, proveedor_id: provId, total };
   const ya = ctx.listaCompras.find((x: any) => x.numeroDocumento === doc && Number(x.proveedor?.ID ?? x.proveedor?.id) === Number(provId));
   if (ya) return { ok: true, yaEstaba: true, xubio_id: ya.transaccionid, ...base };
   const body = cuerpoCompra(provId, doc, pv, fecha, total, `flexit-fuera-${cuit}-${doc}`);
@@ -299,20 +309,6 @@ Deno.serve(async (req) => {
         const cuit = soloDigitos(pedido.cuit);
         if (cuit.length !== 11) return responder(200, { ok: false, error: "CUIT inválido" });
         return responder(200, await consultarSuelta(tk.token!, cuit, [].concat(pedido.nombres || [])));
-      }
-      if (pedido.accion === "diagnostico_suelta") {
-        // Solo lectura: qué parámetros acepta el listado de compras y qué rango de fechas devuelve.
-        const sw = await (await fetch(`${XUBIO}/swagger.json`)).json();
-        const params = Object.fromEntries(["/comprobanteCompraBean", "/ProveedorBean"].map((r) => [r, sw.paths?.[r]?.get?.parameters]));
-        const pruebas: Record<string, unknown> = {};
-        for (const q of ([] as string[]).concat(pedido.consultas || [""]).slice(0, 8)) {
-          if (!/^(\?[\w=&.%-]*)?$/.test(q)) continue;
-          const r = await getXubio(tk.token!, `/comprobanteCompraBean${q}`);
-          const l = Array.isArray(r.cuerpo) ? r.cuerpo : [];
-          const fs = l.map((x: any) => String(x.fecha)).sort();
-          pruebas[q || "(sin filtro)"] = { status: r.status, cantidad: l.length, desde: fs[0], hasta: fs[fs.length - 1], headers: r.headers, error: l.length ? undefined : r.cuerpo };
-        }
-        return responder(200, { ok: true, params, pruebas });
       }
       if (pedido.accion === "cargar_suelta") return responder(200, await cargarSuelta(tk.token!, pedido.factura));
       return responder(400, { ok: false, error: "Acción desconocida" });

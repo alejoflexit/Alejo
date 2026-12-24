@@ -73,3 +73,12 @@ Que cada cadete suba su factura desde un link propio, en vez de que Alejo junte 
 - `public/factura.html`: si sube foto o PDF ilegible, el formulario ahora pide **letra (A/B/C, default C), punto de venta y número** además del importe, y los manda a `factura_link_registrar` (la RPC ya los aceptaba). Con el número cargado, el anti-duplicado también funciona para fotos.
 - `supabase/functions/xubio`: el error dice si es una foto y qué dato falta.
 - Probado con Playwright (390 px): validaciones, que tocar Letra/Tipo no borre lo escrito, y el payload de la RPC.
+
+## 24/12 — Facturas por fuera (planilla FUERA) a Xubio, vía Hermes
+- Pedido y aprobado por Alejo. Workflow n8n "Facturas por fuera (Hermes)": al confirmar, carga la fila en FUERA y después llama a
+  `xubio` con `cargar_suelta` (autenticación: service key en el header `apikey`; el resto de la función sigue pidiendo sesión admin).
+- Solo facturas **C**, mismo molde que los cadetes. A (con IVA) a mano: en las últimas 1000 compras no hay ninguna de Honorio para copiar.
+- `/comprobanteCompraBean` sin filtro devuelve solo las últimas **1000** compras (al 24/12: desde mayo). Con `?fechaDesde=&fechaHasta=`
+  (las dos obligatorias) filtra. El anti-duplicado de las sueltas usa ese rango.
+- CUIT del emisor: sale del texto del PDF; el de MSM TECH (el cliente) se descarta siempre.
+- Probado: consulta y simulación (`simular: true`) contra Xubio real. Carga real: pendiente de la primera factura.
