@@ -1482,7 +1482,6 @@ function PagosInner({ session }) {
   const [expandido, setExpandido] = useState(null); // key de la fila con detalle abierto
   const [ajusteForm, setAjusteForm] = useState({ concepto: '', monto: '' });
   const [busyAccion, setBusyAccion] = useState(false);
-  const [menuEdiciones, setMenuEdiciones] = useState(false); // Tarea 2: menú del chip de ediciones
   const [saveWarn, setSaveWarn] = useState(''); // aviso visible cuando un ajuste NO llegó a Supabase
   const [conflictoLocal, setConflictoLocal] = useState(null); // borradores del navegador que difieren de la nube
   const [histOpen, setHistOpen] = useState(false); // modal de historial de ajustes
@@ -1856,8 +1855,6 @@ function PagosInner({ session }) {
   const revertSplit = useCallback((f) => {
     setSplitOvPersist(prev => { const nn = { ...prev }; delete nn[f.key]; return nn; });
   }, [setSplitOvPersist]);
-
-  const nEdiciones = useMemo(() => filasOrdenadas.filter(f => f.editado).length, [filasOrdenadas]);
 
   // Tarea 6: totales de las filas visibles (respeta el filtro de método) para la fila de pie
   const totalesVisibles = useMemo(() => filasVisibles.reduce((a, f) => ({
@@ -2240,32 +2237,6 @@ function PagosInner({ session }) {
             <select value={semanaLunes || ''} onChange={e => onSemana(e.target.value)} style={selSt}>
               {semanasOpts.map(lu => <option key={lu} value={lu}>{fmtSemanaLabel(lu)}</option>)}
             </select>
-            {nEdiciones > 0 && (
-              <span style={{ position: 'relative' }}>
-                <button onClick={() => setMenuEdiciones(v => !v)} title="cantidades y colectas editadas a mano; se guardan en este navegador y en Supabase, y sobreviven a confirmar"
-                  style={{ fontSize: 11, fontWeight: 700, color: BRAND.amber, background: 'rgba(245,192,68,0.12)', border: '1px solid rgba(245,192,68,0.3)', borderRadius: 20, padding: '3px 10px', cursor: 'pointer' }}>
-                  &#9999;&#65039; {nEdiciones} {nEdiciones === 1 ? 'edición' : 'ediciones'} a mano &#9662;
-                </button>
-                {menuEdiciones && (
-                  <div style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 30, background: BRAND.navyCard, border: `1px solid ${BRAND.border}`, borderRadius: 14, padding: 10, minWidth: 270, boxShadow: '0 8px 24px rgba(0,0,0,0.45)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.white }}>Ediciones a mano</span>
-                      <button onClick={() => { setOverridesPersist({}); setColectaOvPersist({}); setMenuEdiciones(false); }} style={{ fontSize: 11, color: BRAND.amber, background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>restaurar todo</button>
-                    </div>
-                    {filasEfectivas.filter(f => f.editado).map(f => (
-                      <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, padding: '4px 0', borderTop: `1px solid ${BRAND.border}` }}>
-                        <span style={{ flex: 1, fontWeight: 600 }}>{f.nombre}</span>
-                        <span style={{ color: BRAND.muted, textAlign: 'right' }}>
-                          {f.cantEditado && <div>cant: {f.cantidadOriginal} &#8594; <span style={{ color: BRAND.amber, fontWeight: 700 }}>{f.cantidad}</span></div>}
-                          {f.colectaEditado && <div>colecta: {money(f.colectaOriginal)} &#8594; <span style={{ color: BRAND.amber, fontWeight: 700 }}>{money(f.colecta)}</span></div>}
-                        </span>
-                        <button title="restaurar esta fila" onClick={() => { setOverridesPersist(o => { const nn = { ...o }; delete nn[f.key]; return nn; }); setColectaOvPersist(o => { const nn = { ...o }; delete nn[f.key]; return nn; }); }} style={{ background: 'none', border: 'none', color: BRAND.amber, cursor: 'pointer', fontSize: 14, padding: 0 }}>↺</button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </span>
-            )}
             <button onClick={abrirHistorial} title="historial auditable de ajustes de la semana: quién, cuándo, valor anterior y nuevo"
               style={{ fontSize: 11, fontWeight: 600, color: BRAND.muted, background: 'none', border: `1px solid ${BRAND.border}`, borderRadius: 20, padding: '3px 10px', cursor: 'pointer' }}>
               &#128340; Historial
