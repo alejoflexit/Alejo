@@ -7,7 +7,7 @@ import { login, logout, getSession, authedFetch } from './auth';
 import PagosPagador from './PagosPagador';
 import LiqWhatsapp from './LiqWhatsapp';
 import { montoColecta, cargarPreciosChofer } from './colectasShared';
-import { norm, congelarFilas, separarPorPago, resumenPagado, sumaTotal } from './liquidacionCierreShared';
+import { norm, congelarFilas, separarPorPago, resumenPagado, sumaTotal, pendientesAnteriores, PENDIENTES_DESDE } from './liquidacionCierreShared';
 import { FX_FONT } from "./theme";
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
@@ -1451,6 +1451,8 @@ function PagosInner({ session }) {
 
   const [vista, setVista] = useState('tabla'); // 'tabla' | 'config' | 'pagador' | 'colectas'
   const [semanaLunes, setSemanaLunes] = useState(null); // se resuelve al cargar
+  const [ultimaSemana, setUltimaSemana] = useState(null); // la más nueva con entregas: es la semana en curso
+  const [pendAnt, setPendAnt] = useState([]); // pagos sin cerrar de semanas anteriores (alerta)
   const [colExp, setColExp] = useState(() => new Set()); // choferes con el desglose por cliente abierto (vista Colectas)
 
   const [tarifas, setTarifas] = useState([]);
@@ -1575,7 +1577,7 @@ function PagosInner({ session }) {
   // resolver semana por defecto: la última que tenga datos en pagos_entregados
   useEffect(() => {
     sb('pagos_entregados?select=semana_lunes&order=semana_lunes.desc&limit=1')
-      .then(rows => { if (rows && rows[0]) { setSemanaLunes(rows[0].semana_lunes); } else { setSemanaLunes(mondayOf(todayStr())); } })
+      .then(rows => { if (rows && rows[0]) { setSemanaLunes(rows[0].semana_lunes); setUltimaSemana(rows[0].semana_lunes); } else { setSemanaLunes(mondayOf(todayStr())); } })
       .catch(() => setSemanaLunes(mondayOf(todayStr())));
   }, []);
 
@@ -1647,6 +1649,14 @@ function PagosInner({ session }) {
     if (vista === 'tabla' && vistaPrevRef.current === 'pagador' && semanaLunes) refreshCierres(semanaLunes);
     vistaPrevRef.current = vista;
   }, [vista, semanaLunes, refreshCierres]);
+
+  // Alerta de semanas anteriores. Se relee al cambiar de vista (Pagar marca pagos por su cuenta) y
+  // cuando cambian los cierres de la semana abierta. Si falla, no molesta: es solo un aviso.
+  useEffect(() => {
+    if (!ultimaSemana) return;
+    sbAll(`pagos_cierres?select=semana_label,cadete,total,estado,pagado&estado=in.(confirmado,borrador)&or=(pagado.is.null,pagado.eq.false)&semana_label=gte.${PENDIENTES_DESDE}&semana_label=lt.${ultimaSemana}&order=id`)
+      .then(rows => setPendAnt(pendientesAnteriores(rows, ultimaSemana))).catch(() => {});
+  }, [ultimaSemana, vista, cierres]);
 
   // Refresco liviano para descuentos: solo re-descarga pagos_ajustes (+ cierres, que se ajustan al descontar
   // sobre un chofer confirmado). No toca loadingSemana, así que no muestra "Calculando liquidación".
@@ -2115,6 +2125,25 @@ function PagosInner({ session }) {
 
       {vista === 'config' && isAdmin && (
         <ConfigCadetes tarifas={tarifas} alias={alias} cpOverrides={cpOverrides} cpTarifas={cpTarifas} cpsPorCadete={calc.cpsPorCadete} onRefresh={refreshConfig} />
+      )}
+
+      {/* Alerta: pagos que quedaron abiertos en semanas anteriores. Tocar uno abre esa semana en ese cadete. */}
+      {(vista === 'tabla' || vista === 'pagador') && pendAnt.length > 0 && (
+        <div role="alert" style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 10, border: '1px solid rgba(245,192,68,0.45)', background: 'rgba(245,192,68,0.08)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.amber }}>
+            ⚠ {pendAnt.length === 1 ? 'Quedó 1 pago' : `Quedaron ${pendAnt.length} pagos`} sin cerrar de semanas anteriores · {money(pendAnt.reduce((t, c) => t + Number(c.total), 0))}
+          </div>
+          <div style={{ fontSize: 12, color: BRAND.muted, margin: '3px 0 8px' }}>Si ya se pagó, marcalo en Pagar. Si se pagó por fuera, sacalo de esa semana con la ✕.</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxHeight: 150, overflowY: 'auto' }}>
+            {pendAnt.map(c => (
+              <button key={`${c.semana_label}|${c.cadete}`} title="abrir esa semana en este cadete"
+                onClick={() => { setSemanaLunes(c.semana_label); setFiltroMetodo('todos'); setFiltroEstado('todos'); setBusqueda(c.cadete); setVista('tabla'); }}
+                style={{ padding: '6px 11px', fontSize: 12, fontWeight: 600, borderRadius: 10, cursor: 'pointer', border: `1px solid ${BRAND.border}`, background: BRAND.faint, color: BRAND.white, textAlign: 'left' }}>
+                <span style={{ color: BRAND.muted, fontWeight: 400 }}>{fmtSemanaLabel(c.semana_label)} · </span>{c.cadete} {money(Number(c.total))}<span style={{ color: BRAND.muted, fontWeight: 400 }}> · {c.estado === 'borrador' ? 'sin confirmar' : 'sin pagar'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {vista === 'pagador' && isAdmin && (

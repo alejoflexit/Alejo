@@ -108,3 +108,16 @@ export function resumenPagado(pagadas) {
   });
   return r;
 }
+
+// La alerta vale de acá en adelante. Lo anterior ya está anotado en el control mensual y Alejo pidió
+// no tocarlo (23/12), aunque queden cuatro confirmados sin marca de pagado.
+export const PENDIENTES_DESDE = '2026-12-14';
+
+// Pagos que quedaron abiertos en semanas ANTERIORES a la última cargada: confirmados que Adrián no
+// marcó como pagados, o reabiertos que nunca se volvieron a confirmar.
+export function pendientesAnteriores(cierres, ultimaSemana) {
+  return (cierres || [])
+    .filter(c => !c.pagado && (c.estado === 'confirmado' || c.estado === 'borrador') && Number(c.total) > 0
+      && c.semana_label >= PENDIENTES_DESDE && c.semana_label < ultimaSemana)
+    .sort((a, b) => a.semana_label.localeCompare(b.semana_label) || a.cadete.localeCompare(b.cadete, 'es'));
+}
