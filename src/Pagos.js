@@ -2420,8 +2420,16 @@ function PagosInner({ session }) {
                 {(() => {
                   const nTransf = porPago.pagadas.filter(f => f.factura).length;
                   const nEfec = porPago.pagadas.length - nTransf;
-                  const aparte = [[porPago.sinPagar, 'confirmado sin pagar'], [porPago.sinConfirmar, 'sin confirmar']]
-                    .filter(([l]) => l.length).map(([l, t]) => ` · aparte ${money(sumaTotal(l))} ${t}`).join('');
+                  // Bajo el total: cuántos se pagaron y, en renglones propios, lo que todavía no suma.
+                  const faltantes = [['Falta pagar', porPago.sinPagar, BRAND.amber], ['Sin confirmar', porPago.sinConfirmar, BRAND.muted]].filter(([, l]) => l.length);
+                  const subLiquidado = (
+                    <>
+                      {porPago.pagadas.length} cadete{porPago.pagadas.length === 1 ? '' : 's'} pagado{porPago.pagadas.length === 1 ? '' : 's'}
+                      {faltantes.map(([t, l, color]) => (
+                        <div key={t} style={{ color, marginTop: 2 }}>{t}: <b>{money(sumaTotal(l))}</b> · {l.length} cadete{l.length === 1 ? '' : 's'}</div>
+                      ))}
+                    </>
+                  );
                   const pctT = subtotales.total ? Math.round(subtotales.transferencia / subtotales.total * 100) : 0;
                   const pctE = subtotales.total ? Math.round(subtotales.efectivo / subtotales.total * 100) : 0;
                   const pend = Math.max(0, avance.total - avance.confirmados);
@@ -2436,7 +2444,7 @@ function PagosInner({ session }) {
                   // adelante y la otra deja de competir por la atención.
                   const off = { opacity: 0.42 };
                   return [
-                    kpi('Liquidado', money(subtotales.total), `${porPago.pagadas.length} pagado${porPago.pagadas.length === 1 ? '' : 's'}${aparte}`),
+                    kpi('Liquidado', money(subtotales.total), subLiquidado),
                     kpi('Transferencia', money(subtotales.transferencia), `${nTransf} pagos · ${pctT}%`, null, filtroMetodo === 'efectivo' ? off : null),
                     kpi('Efectivo', money(subtotales.efectivo), `${nEfec} pagos · ${pctE}%`, null, filtroMetodo === 'transferencia' ? off : null),
                     kpi(alcanceLbl ? `Pendientes · ${alcanceLbl}` : 'Pendientes', pend, pend === 0 ? '✓ todo confirmado' : 'falta confirmar', pend === 0 ? BRAND.teal : BRAND.amber),
