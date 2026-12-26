@@ -9,9 +9,9 @@ export const lun=s=>mas(s,-((dt(s).getDay()+6)%7));
 export const hm=m=>Math.floor(m/60)+':'+p2(m%60);
 export const ahora=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
 
-// Nota en pantalla {id,t,d,h,m,ok} <-> fila de agenda_notas
-export const aFila=n=>({id:n.id,texto:n.t.trim(),dia:n.d||null,minuto:n.d?n.h??null:null,dura:n.m,hecha:n.ok});
-export const deFila=f=>({id:f.id,t:f.texto,d:f.dia,h:f.minuto,m:f.dura,ok:f.hecha});
+// Nota en pantalla {id,t,d,h,m,ok,o} <-> fila de agenda_notas
+export const aFila=n=>({id:n.id,texto:n.t.trim(),dia:n.d||null,minuto:n.d?n.h??null:null,dura:n.m,hecha:n.ok,orden:n.o});
+export const deFila=f=>({id:f.id,t:f.texto,d:f.dia,h:f.minuto,m:f.dura,ok:f.hecha,o:f.orden});
 
 /* Entiende día, hora y duración escritos en castellano */
 export function leer(txt){let q=[...txt].map(c=>c.normalize('NFD')[0].toLowerCase()).join('');if(q.length!==txt.length)q=txt.toLowerCase();let t=txt,d=null,h=null,m=30;

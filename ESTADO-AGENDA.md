@@ -11,7 +11,8 @@ Notas propias de cada usuario, siempre a mano: ícono fijo arriba en todas las s
 - Se despliega hacia abajo y se cierra (X, Escape, tocar afuera). No es una sección.
 - Es personal. Las notas del equipo siguen en la Pizarra.
 - En celular se ve un día y se edita tocando (sin arrastre).
-- Las notas sin día son un bloc estilo iPhone (26/12): círculo para tachar, se escribe en el renglón, Enter agrega otro, las hechas bajan al final.
+- Las notas sin día son un bloc estilo iPhone (26/12): círculo para tachar, se escribe en el renglón, Enter agrega otro, las hechas bajan al final. Se reordenan arrastrando (columna `orden`).
+- El horario ubica la nota en la semana; todavía no dispara ningún aviso.
 - No aparece para los usuarios que solo tienen el escáner de Palermo.
 
 ## Cambios y archivos

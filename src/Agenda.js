@@ -19,7 +19,7 @@ function apiDe(email) {
     cargar: async () => {
       const todas = [];
       for (let desde = 0; ; desde += PAGINA) {
-        const filas = await (await pedir(`?select=id,texto,dia,minuto,dura,hecha&order=creado_at,id&limit=${PAGINA}&offset=${desde}`)).json();
+        const filas = await (await pedir(`?select=id,texto,dia,minuto,dura,hecha,orden&order=creado_at,id&limit=${PAGINA}&offset=${desde}`)).json();
         todas.push(...filas);
         if (filas.length < PAGINA) return todas;
       }
