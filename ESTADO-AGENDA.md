@@ -13,7 +13,7 @@ Notas propias de cada usuario, siempre a mano: ícono fijo arriba en todas las s
 - En celular se ve un día y se edita tocando (sin arrastre).
 - Las notas sin día son un bloc estilo iPhone (26/12): círculo para tachar, se escribe en el renglón, Enter agrega otro, las hechas bajan al final. Se reordenan arrastrando (columna `orden`).
 - Compartir (26/12): botón de personas en cada nota; se eligen compañeros o todos. Solo el dueño edita, mueve o borra; los demás la ven, la marcan hecha (para todos) o la quitan de su agenda. Sin día aparece en sus Notas.
-- El horario ubica la nota en la semana; todavía no dispara ningún aviso.
+- Alerta a la hora (26/12), solo con la app abierta: cartel arriba a la derecha con sonido, posponer 10 min, cerrar o hecha; notificación del sistema si la pestaña está de fondo. Con la app cerrada no avisa (haría falta sumar la agenda al push del VPS).
 - No aparece para los usuarios que solo tienen el escáner de Palermo.
 
 ## Cambios y archivos

@@ -77,7 +77,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .pie{display:flex;gap:4px 14px;flex-wrap:wrap;padding:9px 20px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}.pie button{color:var(--azul)}
 @media(max-width:1000px){#su{width:204px;padding:12px 10px}#panel{transform-origin:100% 0}}
 @media(max-width:820px){#cuerpo{flex-direction:column}#su{width:auto;max-height:168px;border-left:0;border-top:1px solid var(--line2);flex:none}#g{grid-template-columns:40px repeat(var(--n),minmax(0,1fr))}.hs i{right:5px}.n{padding:3px 5px}}
-.mv #tira{display:grid}.mv .hd strong,.mv .hd small{display:none}.mv .hd{min-height:8px;padding:2px 6px}.mv #su{max-height:none;flex:1;border:0}.mv #g{grid-template-columns:48px 1fr}.mv .n{font-size:15px;cursor:pointer}.mv .bar{padding:10px 8px 8px;flex-wrap:nowrap;gap:2px}.mv .bar h2{font-size:18px;margin-right:2px}.mv .pie span+span{display:none}.mv #alta{margin:0 10px}.mv #lee{padding:7px 14px}.mv #lee .ej+.ej{display:none}
+.mv #tira{display:grid}.mv .hd strong,.mv .hd small{display:none}.mv .hd{min-height:8px;padding:2px 6px}.mv #su{max-height:none;flex:1;border:0}.mv #g{grid-template-columns:48px 1fr}.mv .n{font-size:15px;cursor:pointer}.mv .bar{padding:10px 8px 8px;flex-wrap:nowrap;gap:2px}.mv .bar h2{font-size:18px;margin-right:2px}.mv #alta{margin:0 10px}.mv #lee{padding:7px 14px}.mv #lee .ej+.ej{display:none}
 
 
 #ed,#co{position:fixed;z-index:910;width:312px;background:#1a2f50;border:1px solid var(--line2);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.6);padding:14px}
@@ -89,6 +89,11 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #co{z-index:912}#co h3{font:600 17px/1.3 var(--disp);margin:2px 0 12px}#cg{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 #cg button{height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line2);font-size:14px}#cg [aria-pressed=true]{background:var(--azul);border-color:var(--azul);color:#0b1a30;font-weight:600}
 #co p{margin:0 0 4px;font-size:13px;color:var(--ink2)}
+#avisos{position:fixed;z-index:2900;top:max(74px,env(safe-area-inset-top));right:16px;width:340px;max-width:calc(100vw - 32px);display:grid;gap:10px}
+.open #avisos{top:204px;right:max(24px,50% - 628px)}@media(max-width:820px){.open #avisos{top:auto;bottom:max(16px,env(safe-area-inset-bottom))}}
+.av{background:#1a2f50;border:1px solid var(--teal);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.6);padding:14px;animation:baja .25s cubic-bezier(.2,.8,.2,1)}@keyframes baja{from{opacity:0;transform:translateY(-14px)}}
+.av small{font-size:13px;color:var(--teal);font-weight:600}.av p{margin:2px 0 12px;font-size:17px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;max-height:95px;overflow:auto}
+.av div{display:flex;gap:8px}.av button{flex:1;height:44px;border-radius:12px;background:rgba(150,185,225,.14);font-weight:600;font-size:14px}.av [data-a=hecha]{background:var(--teal);color:#06222b}
 #toast{position:fixed;z-index:920;bottom:max(24px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;background:#e9eff8;color:#0b1a30;border-radius:14px;padding:10px 16px;display:flex;gap:16px;font-size:14px;box-shadow:0 12px 36px rgba(0,0,0,.5);white-space:nowrap}#toast button{font-weight:700;color:#0a5c8f}
 @media(max-width:640px){#ed,#co{left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto}#panel{left:8px;right:8px;height:calc(100dvh - 82px)}}`;
 
@@ -99,10 +104,11 @@ const HTML = `<button id="pill" aria-expanded="false" aria-controls="panel"><svg
 <form id="alta"><input id="nueva" maxlength="1000" autocomplete="off" enterkeyhint="done" aria-label="Nueva nota" placeholder="Anotá como lo dirías: llamar al taller mañana 15hs"><button id="ok">Anotar</button></form>
 <div id="lee" aria-live="polite"></div>
 <div id="tira"></div><div id="cuerpo"><div id="sc"><div id="g"></div></div><aside id="su"></aside><div id="res" hidden></div></div>
-<div class="pie"><span>Tus notas las ves solo vos, salvo las que compartís.</span><span id="estado" role="status"></span></div>
+<div class="pie"><span>Tus notas las ves solo vos, salvo las que compartís.</span><button type="button" id="permiso" hidden>Activar notificaciones en esta compu</button><span id="estado" role="status"></span></div>
 </section>
 <form id="ed" role="dialog" aria-label="Editar nota" hidden><textarea id="et" maxlength="2000" aria-label="Nota" placeholder="¿Qué querés anotar?"></textarea><label>Día<input type="date" id="edia"></label><label>Hora<input type="time" id="eho" step="900"></label><label>Dura<select id="edu"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hora</option><option value="90">1 h 30</option><option value="120">2 horas</option><option value="180">3 horas</option><option value="240">4 horas</option></select></label><button type="button" id="ecomp"><span>Compartir</span><b></b></button><div><button type="button" id="edel">Borrar</button><button type="button" id="edone">Hecha</button><button id="eok">Listo</button></div></form>
 <form id="co" role="dialog" aria-label="Compartir nota" hidden><h3>Compartir con</h3><div id="cg"></div><label id="cl">Día<input type="date" id="cdia"></label><p id="ch"></p><div class="bt"><button type="button" id="cno">Cancelar</button><button id="cok">Compartir</button></div></form>
+<div id="avisos" role="alert"></div>
 <div id="toast" role="status" hidden><span></span><button>Deshacer</button></div>`;
 
 export function montarAgenda(sombra, api) {
@@ -140,7 +146,7 @@ async function manda(){clearTimeout(tg);if(mandando)return;const{sube,marca,baja
  mandando=false;if(!vivo)return;estado(ok?'':'Sin guardar todavía. Reintentando…');if(!ok)tg=setTimeout(manda,5000);else if(sucio())guarda()}
 const fuera=new Set(); // ids de notas ajenas
 async function trae(eq){if(cargada&&(sel||arr||mandando||escribe()||sucio()))return;let f;try{let q;[f,q]=await Promise.all([api.cargar(),eq||!equipo.length?api.equipo():equipo]);equipo=q}catch{if(vivo&&!cargada){estado('No se pudieron cargar tus notas. Reintentando…');setTimeout(()=>vivo&&trae(),5000)}return}
- if(!vivo||(cargada&&(sel||arr||mandando||escribe()||sucio())))return;const ids=new Set(f.map(x=>x.id)),nuevas=S.filter(n=>!ids.has(n.id)&&!base.has(n.id));const antes=new Set(base.keys());base.clear();S=f.map(deFila);const llegan=cargada?S.filter(n=>ajena(n)&&!antes.has(n.id)):[];S.filter(ajena).forEach(n=>fuera.add(n.id));S.forEach(n=>base.set(n.id,huella(n)));S.push(...nuevas);cargada=true;estado('');if(nuevas.length)guarda();pinta();if(llegan.length)aviso(llegan.length>1?'Te compartieron '+llegan.length+' notas':nombre(llegan[0].de)+' te compartió: '+(llegan[0].t.length>40?llegan[0].t.slice(0,40)+'…':llegan[0].t),false)}
+ if(!vivo||(cargada&&(sel||arr||mandando||escribe()||sucio())))return;const ids=new Set(f.map(x=>x.id)),nuevas=S.filter(n=>!ids.has(n.id)&&!base.has(n.id));const antes=new Set(base.keys());base.clear();S=f.map(deFila);const llegan=cargada?S.filter(n=>ajena(n)&&!antes.has(n.id)):[];S.filter(ajena).forEach(n=>fuera.add(n.id));S.forEach(n=>base.set(n.id,huella(n)));S.push(...nuevas);cargada=true;estado('');setTimeout(revisa,0);if(nuevas.length)guarda();pinta();if(llegan.length)aviso(llegan.length>1?'Te compartieron '+llegan.length+' notas':nombre(llegan[0].de)+' te compartió: '+(llegan[0].t.length>40?llegan[0].t.slice(0,40)+'…':llegan[0].t),false)}
 const foto=()=>{previo=JSON.stringify(S)};
 function aviso(t,deshacer=true){$('toast').lastElementChild.hidden=!deshacer;$('toast').firstElementChild.textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)}
 const movil=()=>window.innerWidth<=640;
@@ -238,11 +244,35 @@ escucha('pointerup',()=>suelta(true));escucha('pointercancel',()=>suelta(false))
 $('panel').addEventListener('click',e=>{if(traga)return;const c=e.target;if(!c.closest('#cuerpo')){if(sel)listo();return}if(c.closest('#res'))return;const el=c.closest('.n');if(el){const r=el.getBoundingClientRect();editar(el.dataset.id,r.right+330>window.innerWidth?r.left-320:r.right+8,r.top);return}if(sel){listo();return}
  const k=c.closest('.col');if(k){const h=Math.min(1410,H0*60+Math.floor((e.clientY-k.getBoundingClientRect().top)*60/HH()/30)*30),n=N('',k.dataset.d,h);S.push(n);pinta();const r=root.querySelector(`#g [data-id="${n.id}"]`).getBoundingClientRect();editar(n.id,r.right+330>window.innerWidth?r.left-320:r.right+8,r.top)}});
 let an=window.innerWidth;escucha('resize',()=>{if(window.innerWidth!==an){an=window.innerWidth;pinta()}});
+// Alerta a la hora de la nota, con la app abierta: cartel, sonido y, si la pestaña está de fondo,
+// notificación del sistema. Lo cerrado (0) o pospuesto (hora en ms) queda por usuario en este navegador.
+const LS_AV='fx_agenda_avisos_'+(api.yo||''),UNA_HORA=3600e3;
+const leeAv=()=>{try{return JSON.parse(localStorage.getItem(LS_AV))||{}}catch{return{}}};
+const guardaAv=(k,v)=>{const t=leeAv(),lim=mas(hoy(),-2);t[k]=v;Object.keys(t).forEach(i=>{if(i.split('|')[1]<lim)delete t[i]});try{localStorage.setItem(LS_AV,JSON.stringify(t))}catch{}};
+const claveAv=n=>n.id+'|'+n.d+'|'+n.h,cuando=n=>dt(n.d).getTime()+n.h*60000;
+let activas=[],desde=Date.now()-UNA_HORA,audio=null; // al abrir la app avisa lo de la última hora
+const destraba=()=>{try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume()}catch{}};
+escucha('pointerdown',destraba);escucha('keydown',destraba);
+function suena(){if(!audio||audio.state!=='running')return;[[0,880],[.18,1175],[.36,1568]].forEach(([t,f])=>{const o=audio.createOscillator(),g=audio.createGain(),i=audio.currentTime+t;o.frequency.value=f;g.gain.setValueAtTime(.0001,i);g.gain.exponentialRampToValueAtTime(.22,i+.02);g.gain.exponentialRampToValueAtTime(.0001,i+.5);o.connect(g).connect(audio.destination);o.start(i);o.stop(i+.55)})}
+function notifica(n){if(document.visibilityState==='visible'||typeof Notification==='undefined'||Notification.permission!=='granted')return;try{const x=new Notification(n.t.slice(0,120),{body:hm(n.h)+(conQuien(n)?' · '+conQuien(n):''),tag:'fx-agenda-'+n.id,icon:'/flexit-app-icon-192.png',requireInteraction:true});x.onclick=()=>{window.focus();x.close()}}catch{}}
+function revisa(){if(!cargada)return;const t=Date.now(),av=leeAv();let nueva=false;const vivas=new Map();
+ S.forEach(n=>{if(!n.d||n.h==null||n.ok||!n.t.trim())return;const k=claveAv(n),v=av[k];if(v===0||v>t)return;vivas.set(k,n);
+  if(!activas.includes(k)&&(v?true:cuando(n)>desde&&cuando(n)<=t)){activas.push(k);nueva=true;notifica(n)}});
+ desde=t;activas=activas.filter(k=>vivas.has(k));if(nueva)suena();
+ const h=activas.map(k=>{const n=vivas.get(k),x=Math.floor((t-cuando(n))/60000);return`<div class="av" data-k="${esc(k)}"><small>${hm(n.h)}${x>=1?' · hace '+(x<60?x+' min':Math.floor(x/60)+' h'):''}${conQuien(n)?' · '+esc(conQuien(n)):''}</small><p>${esc(n.t)}</p><div><button type="button" data-a="pos">En 10 min</button><button type="button" data-a="cierra">Cerrar</button><button type="button" data-a="hecha">Hecha</button></div></div>`}).join('');
+ if($('avisos').dataset.h!==h){$('avisos').dataset.h=h;$('avisos').innerHTML=h}}
+$('avisos').onclick=e=>{const a=e.target.dataset.a;if(!a)return;const k=e.target.closest('.av').dataset.k,n=S.find(x=>claveAv(x)===k);activas=activas.filter(x=>x!==k);guardaAv(k,a==='pos'?Date.now()+600e3:0);if(a==='hecha'&&n){foto();n.ok=true;guarda();if(!sel&&!arr)pinta();aviso('Marcada como hecha')}else if(a==='pos')aviso('Te aviso de nuevo en 10 min',false);revisa()};
+const relojAv=setInterval(revisa,5000);
+escucha('storage',e=>{if(e.key===LS_AV)revisa()});
+// Notificación del sistema: solo en compu; el navegador pide el permiso con un clic.
+const verPermiso=()=>{$('permiso').hidden=typeof Notification==='undefined'||Notification.permission!=='default'||/iPhone|iPad|Android/.test(navigator.userAgent)};
+$('permiso').onclick=async()=>{try{await Notification.requestPermission()}catch{}verPermiso();if(Notification.permission==='granted')aviso('Listo: te aviso aunque estés en otra ventana',false)};
+verPermiso();
 const reloj=setInterval(()=>{if(!arr&&!sel&&!escribe())pinta();if(document.visibilityState==='visible')trae()},60000);
 // Al volver a la pestaña trae lo cargado desde otro equipo; al irse, guarda lo pendiente.
-const visible=()=>{if(document.visibilityState==='hidden')manda();else trae()};
+const visible=()=>{if(document.visibilityState==='hidden')manda();else{revisa();trae()}};
 document.addEventListener('visibilitychange',visible);
 escucha('beforeunload',e=>{if(sucio())e.preventDefault()});
 pinta();trae();
-return ()=>{manda();vivo=false;clearInterval(reloj);clearTimeout(tt);clearTimeout(tg);document.removeEventListener('visibilitychange',visible);sueltas.forEach(f=>f());sombra.innerHTML=''};
+return ()=>{manda();vivo=false;clearInterval(reloj);clearInterval(relojAv);if(audio)audio.close();clearTimeout(tt);clearTimeout(tg);document.removeEventListener('visibilitychange',visible);sueltas.forEach(f=>f());sombra.innerHTML=''};
 }
