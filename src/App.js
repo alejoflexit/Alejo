@@ -39,6 +39,7 @@ const ABRE_ESCANER = typeof window !== "undefined" && /[?&]escanear=1/.test(wind
 if (typeof window !== "undefined" && window.location.hash === "#doblebulto") import("./DobleBulto");
 if (typeof window !== "undefined" && window.location.hash === "#palermo") import("./PalermoAB");
 const Usuarios = lazy(() => import("./Usuarios"));
+const Agenda = lazy(() => import("./Agenda"));
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
 
@@ -1200,6 +1201,9 @@ export default function App() {
   return (
     <div style={{ fontFamily:"-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", ...APP_BACKGROUND, minHeight:"100vh", padding:"1.5rem", paddingBottom: isMobile ? "5rem" : "1.5rem", color:BRAND.white }}>
 
+      {/* Agenda personal: ícono fijo arriba, en todas las secciones */}
+      <Suspense fallback={null}><Agenda key={session.email} email={session.email} /></Suspense>
+
       {/* Modal: elegir fecha antes de procesar Excel */}
       {showDateModal && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.65)", zIndex:2000, display:"flex", alignItems:"center", justifyContent:"center" }}
@@ -1235,7 +1239,7 @@ export default function App() {
       )}
 
       {/* Header */}
-      {seccion !== "home" && (<div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"1.5rem", flexWrap:"wrap", gap:12 }}>
+      {seccion !== "home" && (<div className="fx-hueco-agenda" style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"1.5rem", flexWrap:"wrap", gap:12 }}>
         <div style={{ display:"flex", alignItems:"center", gap:12 }}>
         <button onClick={() => setSidebarOpen(true)} aria-label="Abrir menú"
           style={{ width:40, height:40, borderRadius:10, border:"1px solid rgba(255,255,255,0.12)", background:"rgba(255,255,255,0.06)", color:"#fff", fontSize:18, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>

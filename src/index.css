@@ -43,3 +43,6 @@ select option {
 *::-webkit-scrollbar-thumb:hover { background: rgba(46,230,182,0.5); }
 *::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
 *::-webkit-scrollbar-corner { background: transparent; }
+
+/* Lugar para el ícono fijo de la agenda (Agenda.js), que en pantallas angostas va arriba a la derecha */
+@media (max-width: 1200px) { .fx-hueco-agenda { padding-right: 52px; } }

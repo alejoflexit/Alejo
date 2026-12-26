@@ -716,10 +716,10 @@ export default function Home({ onNav, isMobile, logo, session, onLogin, onLogout
       {fondo}
       {eggPaco && <PacoEgg onClose={() => setEggPaco(false)} />}
       <div style={{ position: "relative", zIndex: 1, fontFamily: fuente, color: C.ink, display: "flex", flexDirection: "column", gap: 12 }}>
-        <header style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <header className="fx-hueco-agenda" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           {logoEl(40)}
           {saludoEl}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 0 100%" }}>
             <TransitoChip transito={transito} session={session} usuario={usuario} isMobile />
             {session && <Buzon notas={notas} onIr={onNav} onResolver={resolverLocal} />}
             {onLogin && <LoginWidget session={session} onLogin={onLogin} onLogout={onLogout} />}
@@ -794,7 +794,7 @@ export default function Home({ onNav, isMobile, logo, session, onLogin, onLogout
 
       {/* Contenido */}
       <main style={{ flex: 1, minWidth: 0, maxWidth: 1320, margin: "0 auto", position: "relative", zIndex: 1, fontFamily: fuente, color: C.ink, display: "flex", flexDirection: "column", gap: 18, paddingTop: 4 }}>
-        <header style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        <header className="fx-hueco-agenda" style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           {saludoEl}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
             {buscarBtn}
