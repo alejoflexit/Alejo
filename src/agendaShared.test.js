@@ -20,6 +20,6 @@ test("dos notas a la misma hora van lado a lado", () => {
 });
 
 test("ida y vuelta con la base", () => {
-  const n = { id: "x", t: "Hola", d: "2026-12-26", h: 600, m: 30, ok: false, o: 5.5 };
-  expect(deFila(aFila(n))).toEqual(n);
+  const n = { id: "x", t: "Hola", d: "2026-12-26", h: 600, m: 30, ok: false, o: 5.5, con: ["p"] };
+  expect(deFila({ ...aFila(n), usuario: "yo" })).toEqual({ ...n, de: "yo" });
 });

@@ -12,6 +12,7 @@ Notas propias de cada usuario, siempre a mano: ícono fijo arriba en todas las s
 - Es personal. Las notas del equipo siguen en la Pizarra.
 - En celular se ve un día y se edita tocando (sin arrastre).
 - Las notas sin día son un bloc estilo iPhone (26/12): círculo para tachar, se escribe en el renglón, Enter agrega otro, las hechas bajan al final. Se reordenan arrastrando (columna `orden`).
+- Compartir (26/12): botón de personas en cada nota; se eligen compañeros o todos. Solo el dueño edita, mueve o borra; los demás la ven, la marcan hecha (para todos) o la quitan de su agenda. Sin día aparece en sus Notas.
 - El horario ubica la nota en la semana; todavía no dispara ningún aviso.
 - No aparece para los usuarios que solo tienen el escáner de Palermo.
 
