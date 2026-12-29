@@ -1314,7 +1314,7 @@ export default function App() {
       {vista === "palermo" && <Suspense fallback={ABRE_ESCANER ? <div style={{ position:"fixed", inset:0, zIndex:90, background:"#000" }} /> : <VistaSkeleton />}><PalermoAB /></Suspense>}
       {vista === "doblebulto" && <Suspense fallback={ABRE_ESCANER ? <div style={{ position:"fixed", inset:0, zIndex:90, background:"#000" }} /> : <VistaSkeleton />}><DobleBulto /></Suspense>}
 
-      {vista === "pagos" && <Suspense fallback={<VistaSkeleton />}><Pagos /></Suspense>}
+      {vista === "pagos" && <Suspense fallback={<VistaSkeleton />}><Pagos onIrExtraviados={puedeVer("extraviados") ? (cadete) => { try { sessionStorage.setItem("fx_ext_buscar", cadete || ""); } catch {} setSeccion("extraviados"); } : undefined} /></Suspense>}
 
       {vista === "usuarios" && <Suspense fallback={<VistaSkeleton />}><Usuarios /></Suspense>}
 

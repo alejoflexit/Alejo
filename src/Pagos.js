@@ -8,6 +8,7 @@ import PagosPagador from './PagosPagador';
 import LiqWhatsapp from './LiqWhatsapp';
 import { montoColecta, cargarPreciosChofer } from './colectasShared';
 import { norm, congelarFilas, separarPorPago, resumenPagado, sumaTotal, pendientesAnteriores, PENDIENTES_DESDE } from './liquidacionCierreShared';
+import { sinDecidirPorCadete } from './extraviadosShared';
 import { FX_FONT } from "./theme";
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
@@ -1445,13 +1446,14 @@ function FilaDarAlta({ item, onAlta, onIgnorar, busy, note }) {
 
 // ───────────────────────── componente principal ─────────────────────────
 
-function PagosInner({ session }) {
+function PagosInner({ session, onIrExtraviados }) {
   const [exportando, setExportando] = useState(false); // el botón siempre existe; ExcelJS baja al tocarlo
   const isAdmin = session && session.email === ADMIN_EMAIL;
 
   const [vista, setVista] = useState('tabla'); // 'tabla' | 'config' | 'pagador' | 'colectas'
   const [semanaLunes, setSemanaLunes] = useState(null); // se resuelve al cargar
   const [ultimaSemana, setUltimaSemana] = useState(null); // la más nueva con entregas: es la semana en curso
+  const [extraviados, setExtraviados] = useState([]); // sin descontar todavía (alerta de descuentos)
   const [pendAnt, setPendAnt] = useState([]); // pagos sin cerrar de semanas anteriores (alerta)
   const [colExp, setColExp] = useState(() => new Set()); // choferes con el desglose por cliente abierto (vista Colectas)
 
@@ -1648,6 +1650,11 @@ function PagosInner({ session }) {
     if (vista === 'tabla' && vistaPrevRef.current === 'pagador' && semanaLunes) refreshCierres(semanaLunes);
     vistaPrevRef.current = vista;
   }, [vista, semanaLunes, refreshCierres]);
+
+  // Extraviados/rotos cargados que nadie tildó: sin esto no se ven en Liquidaciones y se paga completo.
+  useEffect(() => {
+    sbAll('extraviados?select=*&descontar=is.false&cadete=not.is.null&order=id').then(r => setExtraviados(r || [])).catch(() => {});
+  }, [vista, cierres]);
 
   // Alerta de semanas anteriores. Se relee al cambiar de vista (Pagar marca pagos por su cuenta) y
   // cuando cambian los cierres de la semana abierta. Si falla, no molesta: es solo un aviso.
@@ -1899,6 +1906,10 @@ function PagosInner({ session }) {
     });
     return { confirmados, total: filasPorMetodo.length, faltaConfirmarMonto };
   }, [filasPorMetodo, cierrePorCadete]);
+  // Solo en la semana en curso y para quien todavía no cobró: después el descuento ya va a la siguiente.
+  const aDescontar = semanaLunes && semanaLunes === ultimaSemana
+    ? sinDecidirPorCadete(extraviados, new Set(filasOrdenadas.filter(f => !f.pagado).map(f => norm(f.nombre)))) : [];
+  const aDescontarPorKey = new Map(aDescontar.map(g => [g.key, g]));
   // La columna Ajuste solo se muestra si alguna fila visible tiene ajuste; el descuento se agrega desde el detalle del cadete
   const hayAjustes = filasVisibles.some(f => f.ajusteTotal);
   const nCols = hayAjustes ? 10 : 9; // Cadete,Cant,Precio,Monto,Colecta,[Ajuste],TOTAL,Método,Medio,Estado
@@ -2122,6 +2133,24 @@ function PagosInner({ session }) {
 
       {vista === 'config' && isAdmin && (
         <ConfigCadetes tarifas={tarifas} alias={alias} cpOverrides={cpOverrides} cpTarifas={cpTarifas} cpsPorCadete={calc.cpsPorCadete} onRefresh={refreshConfig} />
+      )}
+
+      {/* Alerta: choferes de esta semana con extraviados/rotos sin decidir. Tocar uno lleva a Extraviados. */}
+      {(vista === 'tabla' || vista === 'pagador') && aDescontar.length > 0 && (
+        <div role="alert" style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 10, border: '1px solid rgba(232,97,95,0.45)', background: 'rgba(232,97,95,0.08)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.red }}>
+            ⚠ {aDescontar.length === 1 ? '1 cadete tiene' : `${aDescontar.length} cadetes tienen`} paquetes extraviados o rotos sin descontar · {money(aDescontar.reduce((t, g) => t + g.monto, 0))}
+          </div>
+          <div style={{ fontSize: 12, color: BRAND.muted, margin: '3px 0 8px' }}>Todavía no cobraron esta semana. Decidí antes de pagarles: en Extraviados, tildá «Descontar» o «No descontar».</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxHeight: 150, overflowY: 'auto' }}>
+            {aDescontar.map(g => (
+              <button key={g.key} disabled={!onIrExtraviados} onClick={() => onIrExtraviados(g.cadete)} title="ver sus paquetes en Extraviados"
+                style={{ padding: '6px 11px', fontSize: 12, fontWeight: 600, borderRadius: 10, cursor: onIrExtraviados ? 'pointer' : 'default', border: `1px solid ${BRAND.border}`, background: BRAND.faint, color: BRAND.white, textAlign: 'left' }}>
+                {g.cadete} {money(g.monto)}<span style={{ color: BRAND.muted, fontWeight: 400 }}> · {g.n} paquete{g.n === 1 ? '' : 's'}{g.sinValor ? ` (${g.sinValor} sin valor)` : ''}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Alerta: pagos que quedaron abiertos en semanas anteriores. Tocar uno abre esa semana en ese cadete. */}
@@ -2638,6 +2667,7 @@ function PagosInner({ session }) {
                               <span style={{ borderBottom: `1px dotted ${BRAND.muted}` }}>{f.nombre}</span>
                               {f.esFletero && <span title="fletero: solo colectas" style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 10, color: BRAND.muted, border: `1px solid ${BRAND.border}` }}>fletero</span>}
                               {!f.activo && <span style={{ marginLeft: 6, fontSize: 10, color: BRAND.muted }}>(inactivo)</span>}
+                              {aDescontarPorKey.has(norm(f.nombre)) && <span title="tiene extraviados o rotos sin descontar" style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 10, color: BRAND.red, border: '1px solid rgba(232,97,95,0.45)' }}>a descontar</span>}
                               {f.editado && <span title="cantidad editada manualmente" style={{ marginLeft: 6, fontSize: 10, color: BRAND.amber }}>✎</span>}
                               <span onClick={e => { e.stopPropagation(); setExpandido(open ? null : f.key); }} title="ver / ocultar detalle en la tabla" style={{ marginLeft: 4, fontSize: 10, color: BRAND.muted, padding: '4px 6px', cursor: 'pointer' }}>{open ? '▲' : '▾'}</span>
                             </td>
@@ -3077,9 +3107,9 @@ function SoloAdmin() {
   );
 }
 
-export default function Pagos() {
+export default function Pagos({ onIrExtraviados }) {
   const [session, setSession] = useState(() => getSession());
   if (!session) return <LoginPagos onOk={setSession} />;
   if (session.email !== ADMIN_EMAIL) return <SoloAdmin />;
-  return <PagosInner session={session} />;
+  return <PagosInner session={session} onIrExtraviados={onIrExtraviados} />;
 }

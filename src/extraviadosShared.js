@@ -77,6 +77,20 @@ export function planDescuento(r) {
   }));
 }
 
+// Extraviados/rotos con chofer que nadie decidió todavía (ni Descontar ni "No descontar"), agrupados
+// por chofer. enSemana = Set de choferes (norm) que están en la semana y todavía no cobraron.
+export function sinDecidirPorCadete(extraviados, enSemana) {
+  const m = new Map();
+  (extraviados || []).forEach((r) => {
+    const k = norm(r.cadete);
+    if (!k || r.descontar || r.no_descontar || !enSemana.has(k)) return;
+    if (!m.has(k)) m.set(k, { key: k, cadete: r.cadete, n: 0, monto: 0, sinValor: 0 });
+    const g = m.get(k), v = montoDe(r);
+    g.n += 1; g.monto += v || 0; if (v == null) g.sinValor += 1;
+  });
+  return [...m.values()].sort((a, b) => b.monto - a.monto);
+}
+
 // Nombre con el que cobra en Liquidaciones a partir del cadete de LightData:
 // alias "merge" → paga_como; si no, el nombre de cadetes_tarifas que coincide.
 export function cadeteDePago(cadeteLD, tarifas = [], alias = []) {

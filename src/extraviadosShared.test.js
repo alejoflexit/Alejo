@@ -1,4 +1,4 @@
-import { parseValor, montoDe, cuotasDe, planDescuento, cadeteDePago, estadoCuotas, mondayOf, filtroEnvio } from './extraviadosShared';
+import { parseValor, montoDe, cuotasDe, planDescuento, cadeteDePago, estadoCuotas, mondayOf, filtroEnvio, sinDecidirPorCadete } from './extraviadosShared';
 
 test('parseValor entiende los formatos de LightData y del Excel', () => {
   expect(parseValor('92199.00')).toBe(92199);
@@ -56,4 +56,16 @@ test('mondayOf y filtroEnvio', () => {
   expect(mondayOf('2026-11-09')).toBe('2026-11-09');
   expect(filtroEnvio(' 2000019384679834 ')).toBe('or=(id_venta_ml.eq.2000019384679834,tracking.eq.2000019384679834,id_interno.eq.2000019384679834)');
   expect(filtroEnvio('a b,c')).toBe(null);
+});
+
+test('alerta de Liquidaciones: agrupa lo que nadie decidió, solo de quien está por cobrar', () => {
+  const r = (cadete, valor_declarado, x = {}) => ({ cadete, valor_declarado, descontar: false, ...x });
+  const out = sinDecidirPorCadete([
+    r('Sharon Nievas', 180868), r('sharon  nievas', 21479), r('Borda', null), r('Yan', 100, { descontar: true }),
+    r('Tejada', 100, { no_descontar: true }), r('Ya cobró', 100), r(null, 100),
+  ], new Set(['sharon nievas', 'borda', 'yan', 'tejada']));
+  expect(out).toEqual([
+    { key: 'sharon nievas', cadete: 'Sharon Nievas', n: 2, monto: 202347, sinValor: 0 },
+    { key: 'borda', cadete: 'Borda', n: 1, monto: 0, sinValor: 1 },
+  ]);
 });

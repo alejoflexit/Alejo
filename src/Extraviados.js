@@ -53,8 +53,11 @@ export default function Extraviados() {
   const [busy, setBusy] = useState(null);
   const [form, setForm] = useState(() => FORM0(semanaBase));
   const [abierto, setAbierto] = useState(false);
-  const [filtro, setFiltro] = useState('todos');
-  const [q, setQ] = useState('');
+  // Desde la alerta de Liquidaciones se llega con el chofer ya buscado (una sola vez)
+  const [desdeLiq] = useState(() => { try { const v = sessionStorage.getItem('fx_ext_buscar'); return v == null ? null : v; } catch { return null; } });
+  useEffect(() => { try { sessionStorage.removeItem('fx_ext_buscar'); } catch { /* sin storage */ } }, []);
+  const [q, setQ] = useState(desdeLiq || '');
+  const [filtro, setFiltro] = useState(desdeLiq == null ? 'todos' : 'decidir');
   const [copiado, setCopiado] = useState(false);
 
   const cadetesOpts = useMemo(() => [...new Set(tarifas.map((t) => t.nombre_lightdata).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [tarifas]);
@@ -202,7 +205,7 @@ export default function Extraviados() {
   const visibles = useMemo(() => {
     const k = norm(q);
     return filas.filter((r) => {
-      if (filtro === 'decidir' && r.descontar) return false;
+      if (filtro === 'decidir' && (r.descontar || r.no_descontar)) return false;
       if (filtro === 'cuotas' && !(r.descontar && r.est.resta > 0)) return false;
       if (filtro === 'saldados' && !(r.descontar && r.est.n && r.est.resta === 0)) return false;
       if (filtro === 'rotos' && r.tipo !== 'roto') return false;
@@ -298,7 +301,7 @@ export default function Extraviados() {
 
       {/* Filtros */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-        {[['todos', 'Todos'], ['decidir', 'Sin descontar'], ['cuotas', 'Descontando'], ['saldados', 'Saldados'], ['rotos', 'Rotos']].map(([k, l]) => (
+        {[['todos', 'Todos'], ['decidir', 'Sin decidir'], ['cuotas', 'Descontando'], ['saldados', 'Saldados'], ['rotos', 'Rotos']].map(([k, l]) => (
           <button key={k} onClick={() => setFiltro(k)} style={chip(filtro === k)}>{l}</button>
         ))}
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, transportista, IDML…" style={{ ...inp, marginLeft: 'auto', width: 260 }} />
@@ -344,10 +347,12 @@ export default function Extraviados() {
                   </td>
                   <td style={{ ...td, minWidth: 230 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: busy === r.id ? 'wait' : 'pointer', fontWeight: 700, color: r.descontar ? C.teal : C.white }}>
-                      <input type="checkbox" checked={!!r.descontar} disabled={busy === r.id} onChange={() => (r.descontar ? quitarDescuento(r) : descontar(r))} style={{ width: 18, height: 18, accentColor: C.teal, cursor: 'pointer' }} />
+                      <input type="checkbox" checked={!!r.descontar} disabled={busy === r.id || r.no_descontar} onChange={() => (r.descontar ? quitarDescuento(r) : descontar(r))} style={{ width: 18, height: 18, accentColor: C.teal, cursor: 'pointer' }} />
                       {busy === r.id ? 'Guardando…' : r.descontar ? 'Descontando' : 'Descontar'}
                     </label>
-                    {!r.descontar ? (
+                    {r.no_descontar && !r.descontar ? (
+                      <div style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>No se le descuenta · <button onClick={() => editar(r, { no_descontar: false })} style={{ background: 'none', border: 'none', padding: 0, color: C.amber, cursor: 'pointer', fontSize: 12 }}>deshacer</button></div>
+                    ) : !r.descontar ? (
                       <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: C.muted }}>
                         <select value={r.cuotas || 1} onChange={(e) => editar(r, { cuotas: Number(e.target.value) })} style={{ ...sel, padding: '5px 8px', fontSize: 12 }}>
                           {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n} style={opt}>{n === 1 ? '1 pago' : `${n} cuotas`}</option>)}
@@ -357,6 +362,7 @@ export default function Extraviados() {
                           {semanasOpts.map((s) => <option key={s} value={s} style={opt}>{semanaTxt(s)}</option>)}
                         </select>
                         {r.monto && (r.cuotas || 1) > 1 ? <span>{`de ${money(cuotas[0])}`}</span> : null}
+                        <button onClick={() => editar(r, { no_descontar: true })} title="no se le descuenta al transportista; deja de avisar en Liquidaciones" style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 8, padding: '5px 9px', color: C.muted, cursor: 'pointer', fontSize: 12 }}>No descontar</button>
                       </div>
                     ) : (
                       <div style={{ fontSize: 12, color: C.muted, marginTop: 5, lineHeight: 1.5 }}>
