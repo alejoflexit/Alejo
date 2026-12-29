@@ -3,6 +3,8 @@ import { armarCadetes, resumen, enMano, quedaronPlanta, gestionados, enAlerta, m
   indexarHistorial, antiguedadDe, mensajeReclamo, esLogistica, textoAntiguedad, nuevosRecientes, normNombre, RECIENTES_DIAS, NUEVO_JORNADAS } from "./monitoreoShared";
 import { slaMeli } from "./slaShared";
 import CierreTurno from "./CierreTurno";
+import SinAsignar from "./SinAsignar";
+import { DESDE as SIN_CHOFER_DESDE } from "./sinAsignarShared";
 import { ABRIR_CADETE_KEY, ActivarAvisos } from "./AlertasReparto";
 import { sbFetch, todayStr } from "./colectasShared";
 import { FX_FONT } from "./theme";
@@ -49,6 +51,8 @@ export default function Monitoreo() {
   const [abierto, setAbierto] = useState(null);
   const [verCierre, setVerCierre] = useState(false);
   const [cierreN, setCierreN] = useState(0);
+  const [verSinChofer, setVerSinChofer] = useState(false);
+  const [sinChoferN, setSinChoferN] = useState(0);
   // Venir desde el pop-up "Ojo, cadete frenado": abrir ese cadete
   const [irA, setIrA] = useState(null);
   useEffect(() => {
@@ -102,6 +106,7 @@ export default function Monitoreo() {
 
   const ahoraDato = datos ? minutosDe(datos.actualizado) : null;
   const ahoraReal = minutosDe();
+  const sinChoferActivo = ahoraReal >= SIN_CHOFER_DESDE;
   const hoyISO = isoDe(datos && datos.fecha);
   const idxHist = useMemo(() => (hist ? indexarHistorial(hist) : null), [hist]);
   const cadetes = useMemo(() => (datos ? armarCadetes(datos.porCadete, ahoraDato) : [])
@@ -161,6 +166,9 @@ export default function Monitoreo() {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end" }}>
         <ChipSalud salud={salud} error={error} datos={datos} ahoraReal={ahoraReal} ahoraDato={ahoraDato} />
         <ActivarAvisos compacto />
+        <button onClick={() => setVerSinChofer((v) => !v)} disabled={!sinChoferActivo} aria-expanded={sinChoferActivo && verSinChofer} title="Envíos que hoy pasaron a planta y no tienen chofer. Se habilita a las 17." style={{ ...chip, cursor: sinChoferActivo ? "pointer" : "default", color: !sinChoferActivo ? C.ink3 : verSinChofer ? C.ink : C.ink2 }}>
+          Sin chofer{!sinChoferActivo ? " · desde las 17" : sinChoferN ? <span style={{ color: C.ink, fontWeight: 600 }}> · {sinChoferN}</span> : null}
+        </button>
         <button onClick={() => setVerCierre((v) => !v)} aria-expanded={verCierre} style={{ ...chip, cursor: "pointer", color: verCierre ? C.ink : C.ink2 }}>
           Cierre de turno{cierreN ? <span style={{ color: C.ink, fontWeight: 600 }}> · {cierreN}</span> : null}
         </button>
@@ -168,6 +176,7 @@ export default function Monitoreo() {
           {cargando ? "Actualizando…" : "Actualizar"}
         </button>
       </div>
+      <SinAsignar activo={sinChoferActivo} abierto={verSinChofer} onCerrar={() => setVerSinChofer(false)} onResumen={setSinChoferN} />
       <CierreTurno cadetes={cadetes.map((c) => c.nombre)} abierto={verCierre} onCerrar={() => setVerCierre(false)} onResumen={setCierreN} />
       <SaludBanner salud={salud} error={error} datos={datos} ahoraReal={ahoraReal} ahoraDato={ahoraDato} />
       <BandaAlerta pausada={datosCaidos} cadetes={cadetes} ahora={ahoraDato} onIr={(n) => { setBusca(""); setFiltro("atencion"); setAbierto(n); setTimeout(() => { const el = document.getElementById("cad-" + n); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
