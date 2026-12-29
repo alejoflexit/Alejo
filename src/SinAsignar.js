@@ -178,17 +178,19 @@ function Grupo({ g, chat, choferes, copiados, onMarcar, onElegir }) {
     if (ok) { onMarcar(g.cadete, g.envios); setTimeout(() => setEstado(""), 1800); }
   };
   return (
-    <div style={{ borderTop: `1px solid ${C.line}`, padding: "12px 0" }}>
+    <div style={ver
+      ? { background: "rgba(255,255,255,0.055)", border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, margin: "10px 0" }
+      : { borderTop: `1px solid ${C.line}`, padding: "12px 0" }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button onClick={() => setVer((v) => !v)} aria-expanded={ver} style={{ all: "unset", cursor: "pointer", flex: "1 1 220px", minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 14 }}>
+          <div style={{ fontWeight: 600, fontSize: ver ? 16 : 14 }}>
+            <i className={`ti ti-chevron-${ver ? "down" : "right"}`} aria-hidden="true" style={{ fontSize: 14, color: ver ? C.teal : C.ink3, marginRight: 6 }} />
             {g.cadete}
             {esLogistica(g.cadete) && <span style={{ fontSize: 11, fontWeight: 600, color: C.ink2, background: soft, border: `1px solid ${C.line}`, borderRadius: 6, padding: "1px 7px", marginLeft: 8 }}>Logística</span>}
           </div>
-          <div style={{ fontSize: 13, color: C.ink2, marginTop: 2 }}>
+          <div style={{ fontSize: 13, color: C.ink2, marginTop: 2, paddingLeft: 20 }}>
             {plural(g.envios.length)}{flex ? ` · ${flex} Flex` : ""}{comp ? ` · ${comp} compartido${comp === 1 ? "" : "s"}` : ""}{lejos ? ` · ${lejos} a más de ${KM_CERCA} km` : ""}
             {ya.length ? ` · ${ya.length === g.envios.length ? "armado" : `${ya.length} ya armados`} ${ya[ya.length - 1]}` : ""}
-            <span style={{ color: C.ink3 }}> · {ver ? "ocultar" : "ver"}</span>
           </div>
         </button>
         <button onClick={copiar} style={{ ...boton, color: estado === "ok" ? C.teal : C.ink }}>{estado === "ok" ? "Copiado" : "Copiar mensaje"}</button>
@@ -202,19 +204,19 @@ function Grupo({ g, chat, choferes, copiados, onMarcar, onElegir }) {
           <textarea readOnly value={texto} rows={6} onFocus={(e) => e.target.select()} style={{ width: "100%", boxSizing: "border-box", background: soft, border: `1px solid ${C.border}`, borderRadius: 10, color: C.ink, padding: 10, fontSize: 13, fontFamily: "inherit" }} />
         </div>
       )}
-      {ver && <div style={{ marginTop: 6 }}>{g.envios.map((e) => <Envio key={e.id_interno} e={e} choferes={choferes} onElegir={onElegir} />)}</div>}
+      {ver && <div style={{ marginTop: 12, background: "rgba(6,18,37,0.55)", borderLeft: `2px solid ${C.teal}`, borderRadius: "0 10px 10px 0", padding: "2px 12px" }}>{g.envios.map((e, i) => <Envio primero={i === 0} key={e.id_interno} e={e} choferes={choferes} onElegir={onElegir} />)}</div>}
     </div>
   );
 }
 
-function Envio({ e, choferes, onElegir }) {
+function Envio({ primero, e, choferes, onElegir }) {
   const sug = e.sug.slice(0, 4);
   const enSug = new Set(sug.map((s) => s.cadete));
   const cerca = (s) => (s.km === null ? "mismo CP" : `a ${fmtKm(s.km)}`);
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderTop: `1px solid ${C.line}` }}>
+    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "9px 0", borderTop: primero ? "none" : `1px solid ${C.line}` }}>
       <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-        <div style={{ fontSize: 13, color: C.ink, overflowWrap: "anywhere" }}>{destino(e)}</div>
+        <div style={{ fontSize: 13, color: "#d9dce8", overflowWrap: "anywhere" }}>{destino(e)}</div>
         <div style={{ fontSize: 12, color: C.ink2, marginTop: 1 }}>
           {[esFlex(e) ? "Flex" : "Particular", numeroEnvio(e), e.razon_social, e.dato ? cerca(e.dato) : e.manual && e.valor ? "elegido a mano" : "", e.otro ? `comparte con ${e.otro}` : ""].filter(Boolean).join(" · ")}
         </div>
