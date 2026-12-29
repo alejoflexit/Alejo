@@ -54,6 +54,7 @@ export function puedeVer(id) {
   if (id === "home") return true;
   if (id === "envio") return puedeVer("tiquetera");
   if (id === "doblebulto") return puedeVer("devoluciones"); // mismo equipo de depósito (sin tocar la edge function admin-usuarios) // Buscar envío usa los mismos datos que la Tiquetera
+  if (id === "sinasignar") return puedeVer("monitoreo"); // mismo equipo (sin tocar la edge function admin-usuarios)
   if (id === "extraviados") return puedeVer("devoluciones"); // mismo equipo de depósito (no requiere tocar la edge function)
   if (id === "palermo") {
     // Permiso propio (choferes que solo escanean, 17/12) o, como antes, quien ve Devoluciones

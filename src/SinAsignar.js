@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { sbFetch, todayStr } from "./colectasShared";
+import { sbFetch, todayStr, minutosAR } from "./colectasShared";
 import { authedFetch } from "./auth";
 import { esLogistica, normNombre } from "./monitoreoShared";
 import { FX } from "./theme";
-import { armarReferencia, agrupar, mensajeSinAsignar, linkWhatsapp, destino, numeroEnvio, esFlex, KM_CERCA, AMBOS } from "./sinAsignarShared";
+import { armarReferencia, agrupar, mensajeSinAsignar, linkWhatsapp, destino, numeroEnvio, esFlex, KM_CERCA, AMBOS, DESDE } from "./sinAsignarShared";
 
-// Sin chofer — envíos que HOY pasaron a planta y no tienen chofer en LightData, agrupados por el
+// Sección "Sin asignar" — envíos que HOY pasaron a planta y no tienen chofer en LightData, agrupados por el
 // chofer que está haciendo esa zona hoy, con el mensaje listo. La app copia o abre el chat: NO manda.
 // Pedido de Alejo 29/12. Fuente: envios_busqueda. "Hoy a planta" = estado En planta con fecha_estado
 // de hoy (fecha_a_planta viene vacía en casi todos los Flex, no sirve para esto).
@@ -39,7 +39,10 @@ const filtroHoy = (hoy) => {
   return `actualizado_at=gte.${hoy}T03:00:00Z&fecha_estado=like.${encodeURIComponent(`${d}/${m}/${a}`)}*`;
 };
 
-export default function SinAsignar({ activo = true, abierto, onCerrar, onResumen }) {
+export default function SinAsignar() {
+  // Se habilita a las 17: antes el depósito todavía está asignando y la lista no dice nada.
+  const [activo, setActivo] = useState(() => minutosAR() >= DESDE);
+  useEffect(() => { const t = setInterval(() => setActivo(minutosAR() >= DESDE), 30 * 1000); return () => clearInterval(t); }, []);
   const hoy = todayStr();
   const [envios, setEnvios] = useState(null);
   const [ref, setRef] = useState(null);
@@ -73,24 +76,21 @@ export default function SinAsignar({ activo = true, abierto, onCerrar, onResumen
     } catch (e) { if (vivo.current) setErr("No se pudo ver quién hace cada zona hoy. Tocá Actualizar."); }
   }, [hoy]);
 
-  // Cerrado solo trae la cuenta para el chip; quién hace cada zona se pide al abrir.
   useEffect(() => {
     if (!activo) { setEnvios(null); return undefined; }
-    const tic = () => { if (document.hidden) return; cargarEnvios(); if (abierto) cargarRef(); };
+    const tic = () => { if (document.hidden) return; cargarEnvios(); cargarRef(); };
     tic();
     const t = setInterval(tic, REFRESCO_MS);
     return () => clearInterval(t);
-  }, [activo, abierto, cargarEnvios, cargarRef]);
+  }, [activo, cargarEnvios, cargarRef]);
 
   // Los números solo los puede leer Admin (permiso de cadetes_tarifas): el resto ve "Copiar mensaje".
   useEffect(() => {
-    if (!abierto || chats) return;
+    if (!activo || chats) return;
     sbFetch("cadetes_tarifas?select=nombre,nombre_lightdata,whatsapp&whatsapp=not.is.null")
       .then((xs) => { if (!vivo.current) return; const m = {}; for (const x of xs) for (const n of [x.nombre, x.nombre_lightdata]) if (n) m[normNombre(n)] = x.whatsapp; setChats(m); })
       .catch(() => { if (vivo.current) setChats({}); });
-  }, [abierto, chats]);
-
-  useEffect(() => { if (onResumen) onResumen(envios ? envios.length : 0); }, [envios, onResumen]);
+  }, [activo, chats]);
 
   const dataAt = useMemo(() => (envios || []).reduce((m, e) => (e.actualizado_at > m ? e.actualizado_at : m), ""), [envios]);
   const { grupos, sueltos } = useMemo(() => (ref ? agrupar(envios, ref, elegidos) : { grupos: [], sueltos: [] }), [envios, ref, elegidos]);
@@ -123,12 +123,17 @@ export default function SinAsignar({ activo = true, abierto, onCerrar, onResumen
     } finally { pidiendo.current = false; }
   };
 
-  if (!activo || !abierto) return null;
+  if (!activo) return (
+    <div style={{ ...card, padding: 22, color: C.ink }}>
+      <div style={{ fontWeight: 600, fontSize: 15 }}>Se habilita a las 17</div>
+      <div style={{ fontSize: 13, color: C.ink2, marginTop: 4, lineHeight: 1.5 }}>Desde esa hora vas a ver los envíos que pasaron a planta hoy y siguen sin chofer, con el mensaje para cada uno.</div>
+    </div>
+  );
   // "Los dos" vuelve a la sugerencia automática
   const elegir = (id, v) => setElegidos((p) => { const n = { ...p }; if (v === AMBOS) delete n[id]; else n[id] = v; return n; });
 
   return (
-    <section aria-label="Envíos en planta sin chofer" style={{ ...card, padding: "14px 14px 6px", margin: "12px 0" }}>
+    <section aria-label="Envíos en planta sin chofer" style={{ ...card, padding: "14px 14px 6px", color: C.ink }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 260px", minWidth: 0 }}>
           <div style={{ fontWeight: 600, fontSize: 15 }}>{envios ? `${plural(envios.length)} en planta sin chofer` : "En planta sin chofer"}</div>
@@ -139,7 +144,6 @@ export default function SinAsignar({ activo = true, abierto, onCerrar, onResumen
           {err && <div role="alert" style={{ fontSize: 13, color: C.ambar, marginTop: 3 }}>{err}</div>}
         </div>
         <button onClick={actualizar} style={boton}>Actualizar</button>
-        <button onClick={onCerrar} style={{ ...boton, color: C.ink2 }}>Cerrar</button>
       </div>
 
       {(!envios || (!ref && envios.length > 0)) && !err && <div style={{ fontSize: 13, color: C.ink2, padding: "18px 0" }}>Buscando quién hace cada zona…</div>}

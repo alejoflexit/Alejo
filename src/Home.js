@@ -24,6 +24,7 @@ const ICONS = {
   tiquetera: (<><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" /><path d="M13 5v2" /><path d="M13 17v2" /><path d="M13 11v2" /></>),
   pizarra: (<><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5Z" /><path d="M15 3v6h6" /><path d="M8 13h6" /><path d="M8 17h4" /></>),
   pagos: (<><rect width="20" height="12" x="2" y="6" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></>),
+  sinasignar: (<><circle cx="10" cy="8" r="4" /><path d="M3 20c0-3.5 3-6 7-6 1.2 0 2.3.2 3.3.7M18 21v.01M18 17.5c0-1.5 2-1.5 2-3a2 2 0 0 0-4 0" /></>),
   monitoreo: (<><path d="M3 12h4l3 8 4-16 3 8h4" /></>),
   pendientes: (<><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v6h6" /><path d="M12 7v5l3 2" /></>),
   devoluciones: (<><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>),
@@ -475,7 +476,7 @@ export default function Home({ onNav, isMobile, logo, session, onLogin, onLogout
 
   // Mismos grupos que el menú de App.js (NAV_GRUPOS, 13/11/2026)
   const gruposModulos = [
-    { titulo: "En vivo", items: [{ id: "metricas", label: "Métricas" }, { id: "monitoreo", label: "Monitoreo" }, { id: "zonas", label: "Zonas" }, { id: "arribos", label: "Arribos" }, { id: "colectas", label: "Colectas" }] },
+    { titulo: "En vivo", items: [{ id: "metricas", label: "Métricas" }, { id: "monitoreo", label: "Monitoreo" }, { id: "sinasignar", label: "Sin asignar" }, { id: "zonas", label: "Zonas" }, { id: "arribos", label: "Arribos" }, { id: "colectas", label: "Colectas" }] },
     { titulo: "Depósito", items: [{ id: "devoluciones", label: "Devoluciones" }, { id: "doblebulto", label: "Doble bulto" }, { id: "extraviados", label: "Extraviados" }, { id: "pendientes", label: "Históricos" }, { id: "contingencia", label: "Contingencia" }, { id: "palermo", label: "Palermo A/B" }] },
     { titulo: "Atención", items: [{ id: "tiquetera", label: "Tiquetera" }, { id: "pizarra", label: "Pizarra" }] },
     { titulo: "Administración", items: [{ id: "pagos", label: "Liquidaciones", soloAdmin: true }, { id: "usuarios", label: "Usuarios", soloAdmin: true }] },
