@@ -256,6 +256,14 @@ export default function Devoluciones({ abrirEnvio = null }) {
     }, espera);
   }, [cargar]);
   useEffect(() => () => clearTimeout(syncTimer.current), []);
+  // Lo que se cambia a mano en LightData solo entra con una lectura nueva, y la de cada hora de GitHub se saltea seguido:
+  // con la pantalla abierta, si la última lectura tiene más de 15 min, se pide otra.
+  const ultimaLectura = datos && datos.sync && datos.sync.ultima_at;
+  useEffect(() => {
+    if (!ultimaLectura) return undefined;
+    const t = setTimeout(() => { if (!document.hidden) pedirSyncPronto(0); }, Math.max(2000, Date.parse(ultimaLectura) + 15 * 60e3 - Date.now()));
+    return () => clearTimeout(t);
+  }, [ultimaLectura, pedirSyncPronto]);
   // Camino rápido (18/11/2026): el bridge del servidor ya está logueado en LightData y reasigna en 1-2 s.
   // Se juntan los escaneos de 1,5 s. Lo que el bridge no pueda pasar cae al workflow de GitHub (pedirSyncPronto).
   const colaReasig = useRef(new Set());
