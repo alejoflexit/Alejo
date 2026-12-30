@@ -436,10 +436,14 @@ function ColectasInner({ soloArribos = false, irA }) {
     return () => { cancelado = true; clearInterval(t); };
   }, [fecha]);
   const cambiarTab = (s) => {
+    // Cargando el día siguiente: al pasar entre CABA / Sur / Noroeste se sigue en ese día
+    // (volver solo a hoy hacía que se cargara en la fecha equivocada — Alejo 30/12).
+    if (fechaVolver !== null && esFutura && s !== 'SABADOS' && tab !== 'SABADOS') { setCalAbierto(false); setTab(s); return; }
     let fecha_ = fecha;
     if (fechaVolver !== null) { fecha_ = fechaVolver; soloLecturaRef.current = false; setFechaVolver(null); setFecha(fecha_); }
     setCalAbierto(false);
     if (s === 'SABADOS' && tab !== 'SABADOS') {
+      diaSemanaRef.current = fecha_; // al salir de Sábados se vuelve a hoy, no al día siguiente sin aviso
       const sab = getWeekRange(fecha_).end; // sábado de esa semana
       if (sab !== fecha_) setFecha(sab);
     } else if (s !== 'SABADOS' && tab === 'SABADOS') {
