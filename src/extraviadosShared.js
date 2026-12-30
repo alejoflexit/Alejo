@@ -84,11 +84,46 @@ export function sinDecidirPorCadete(extraviados, enSemana) {
   (extraviados || []).forEach((r) => {
     const k = norm(r.cadete);
     if (!k || r.descontar || r.no_descontar || !enSemana.has(k)) return;
-    if (!m.has(k)) m.set(k, { key: k, cadete: r.cadete, n: 0, monto: 0, sinValor: 0 });
+    if (!m.has(k)) m.set(k, { key: k, cadete: r.cadete, n: 0, monto: 0, sinValor: 0, items: [] });
     const g = m.get(k), v = montoDe(r);
-    g.n += 1; g.monto += v || 0; if (v == null) g.sinValor += 1;
+    g.n += 1; g.monto += v || 0; if (v == null) g.sinValor += 1; g.items.push(r);
   });
   return [...m.values()].sort((a, b) => b.monto - a.monto);
+}
+
+// Cuándo se le asignó el paquete a ESE chofer: la última asignación suya que registró LightData
+// (envios_busqueda.asignaciones). "18/12/2026 15:48:23" → "18/12 15:48". '' si no hay registro suyo.
+export function fechaAsignacion(r, envio) {
+  const suyos = [norm(r.cadete), norm(r.cadete_ld)].filter(Boolean);
+  const orden = (f) => String(f).replace(/^(\d{2})\/(\d{2})\/(\d{4})/, '$3-$2-$1');
+  const mias = ((envio && envio.asignaciones) || []).filter((a) => a && a.fecha && suyos.includes(norm(a.asignado_a)))
+    .sort((a, b) => (orden(a.fecha) < orden(b.fecha) ? -1 : 1));
+  const m = mias.length && /^(\d{2}\/\d{2})\/\d{4}(?:\s+(\d{2}:\d{2}))?/.exec(mias[mias.length - 1].fecha);
+  return m ? [m[1], m[2]].filter(Boolean).join(' ') : '';
+}
+
+// Mensaje para el chofer con sus paquetes sin decidir (grupo de sinDecidirPorCadete).
+// envios = Map id_interno → fila de envios_busqueda (fecha de asignación y dirección).
+export function mensajeDescuento(g, envios) {
+  const plata = (n) => '$' + Math.round(n).toLocaleString('es-AR');
+  const uno = g.n === 1;
+  const lineas = g.items.map((r, i) => {
+    const e = envios.get(String(r.id_interno || ''));
+    const asig = fechaAsignacion(r, e);
+    const ingreso = !asig && e && /^\d{2}\/\d{2}/.exec(e.fecha_flexit || '');
+    const v = montoDe(r);
+    return [
+      `${uno ? '' : `${i + 1}) `}${r.tipo === 'roto' ? 'Roto' : 'Extraviado'}${r.cliente ? ` · ${r.cliente}` : ''}`,
+      asig ? `Asignado el ${asig}` : ingreso ? `Ingresó el ${ingreso[0]}` : '',
+      e ? [e.direccion, e.localidad].map((x) => String(x || '').trim().replace(/\s+/g, ' ')).filter(Boolean).join(', ') : '',
+      r.codigo ? `Envío ${r.codigo}` : '',
+      `Valor: ${v == null ? 'a confirmar' : plata(v)}`,
+    ].filter(Boolean).join('\n');
+  });
+  const total = uno ? '' : `\n\nTotal: ${plata(g.monto)}${g.sinValor ? ` + ${g.sinValor} con valor a confirmar` : ''}`;
+  return `Buen día ${g.cadete.trim().split(/\s+/)[0]}, ${uno ? 'este paquete figura' : `estos ${g.n} paquetes figuran`} a tu nombre para descontar:\n\n`
+    + lineas.join('\n\n') + total
+    + `\n\nSi ${uno ? 'lo' : 'alguno lo'} entregaste o lo tenés, avisame y lo revisamos.`;
 }
 
 // Nombre con el que cobra en Liquidaciones a partir del cadete de LightData:

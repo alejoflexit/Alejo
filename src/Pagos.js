@@ -8,7 +8,7 @@ import PagosPagador from './PagosPagador';
 import LiqWhatsapp from './LiqWhatsapp';
 import { montoColecta, cargarPreciosChofer } from './colectasShared';
 import { norm, congelarFilas, separarPorPago, resumenPagado, sumaTotal, pendientesAnteriores, PENDIENTES_DESDE } from './liquidacionCierreShared';
-import { sinDecidirPorCadete } from './extraviadosShared';
+import { sinDecidirPorCadete, mensajeDescuento } from './extraviadosShared';
 import { FX_FONT } from "./theme";
 
 const SUPABASE_URL = "https://svlagoosmxxcsbevkrhy.supabase.co";
@@ -1453,6 +1453,8 @@ function PagosInner({ session, onIrExtraviados }) {
   const [vista, setVista] = useState('tabla'); // 'tabla' | 'config' | 'pagador' | 'colectas'
   const [semanaLunes, setSemanaLunes] = useState(null); // se resuelve al cargar
   const [ultimaSemana, setUltimaSemana] = useState(null); // la más nueva con entregas: es la semana en curso
+  const [enviosExtr, setEnviosExtr] = useState(new Map()); // id_interno → asignaciones y dirección, para el mensaje al chofer
+  const [descCopiadoKey, setDescCopiadoKey] = useState(null);
   const [extraviados, setExtraviados] = useState([]); // sin descontar todavía (alerta de descuentos)
   const [pendAnt, setPendAnt] = useState([]); // pagos sin cerrar de semanas anteriores (alerta)
   const [colExp, setColExp] = useState(() => new Set()); // choferes con el desglose por cliente abierto (vista Colectas)
@@ -1534,6 +1536,13 @@ function PagosInner({ session, onIrExtraviados }) {
       // copiar el mensaje ya cuenta como avisar: no hace falta marcarlo aparte.
       // Si fue sin querer, el chip "✓ Avisado" lo desmarca.
       if (!avisados.has(norm(f.nombre))) toggleAviso(f);
+    }).catch(() => setError('No se pudo copiar el mensaje al portapapeles'));
+  }
+  // Etiqueta "a descontar": copia el detalle de los paquetes para mandárselo al chofer
+  function copiarDescuento(g) {
+    navigator.clipboard.writeText(mensajeDescuento(g, enviosExtr)).then(() => {
+      setDescCopiadoKey(g.key);
+      setTimeout(() => setDescCopiadoKey(k => (k === g.key ? null : k)), 1500);
     }).catch(() => setError('No se pudo copiar el mensaje al portapapeles'));
   }
   // detalle de colectas día por día, para cruzarlo con lo que anotó el cadete
@@ -1653,7 +1662,13 @@ function PagosInner({ session, onIrExtraviados }) {
 
   // Extraviados/rotos cargados que nadie tildó: sin esto no se ven en Liquidaciones y se paga completo.
   useEffect(() => {
-    sbAll('extraviados?select=*&descontar=is.false&cadete=not.is.null&order=id').then(r => setExtraviados(r || [])).catch(() => {});
+    sbAll('extraviados?select=*&descontar=is.false&cadete=not.is.null&order=id').then(async r => {
+      setExtraviados(r || []);
+      const ids = [...new Set((r || []).filter(x => !x.no_descontar).map(x => x.id_interno).filter(x => /^\d+$/.test(x || '')))];
+      if (!ids.length) return;
+      const env = await sbAll(`envios_busqueda?select=id_interno,direccion,localidad,fecha_flexit,asignaciones&id_interno=in.(${ids.join(',')})&order=id_interno`);
+      setEnviosExtr(new Map((env || []).map(e => [String(e.id_interno), e])));
+    }).catch(() => {});
   }, [vista, cierres]);
 
   // Alerta de semanas anteriores. Se relee al cambiar de vista (Pagar marca pagos por su cuenta) y
@@ -2667,7 +2682,12 @@ function PagosInner({ session, onIrExtraviados }) {
                               <span style={{ borderBottom: `1px dotted ${BRAND.muted}` }}>{f.nombre}</span>
                               {f.esFletero && <span title="fletero: solo colectas" style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 10, color: BRAND.muted, border: `1px solid ${BRAND.border}` }}>fletero</span>}
                               {!f.activo && <span style={{ marginLeft: 6, fontSize: 10, color: BRAND.muted }}>(inactivo)</span>}
-                              {aDescontarPorKey.has(norm(f.nombre)) && <span title="tiene extraviados o rotos sin descontar" style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 10, color: BRAND.red, border: '1px solid rgba(232,97,95,0.45)' }}>a descontar</span>}
+                              {aDescontarPorKey.has(norm(f.nombre)) && (
+                                <button type="button" onClick={e => { e.stopPropagation(); copiarDescuento(aDescontarPorKey.get(norm(f.nombre))); }} title="copiar el mensaje con sus paquetes para mandárselo"
+                                  style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 10, minWidth: 84, cursor: 'pointer', fontFamily: 'inherit', background: 'rgba(232,97,95,0.08)', color: descCopiadoKey === norm(f.nombre) ? BRAND.teal : BRAND.red, border: `1px solid ${descCopiadoKey === norm(f.nombre) ? BRAND.teal : 'rgba(232,97,95,0.45)'}` }}>
+                                  {descCopiadoKey === norm(f.nombre) ? '✓ copiado' : 'a descontar'}
+                                </button>
+                              )}
                               {f.editado && <span title="cantidad editada manualmente" style={{ marginLeft: 6, fontSize: 10, color: BRAND.amber }}>✎</span>}
                               <span onClick={e => { e.stopPropagation(); setExpandido(open ? null : f.key); }} title="ver / ocultar detalle en la tabla" style={{ marginLeft: 4, fontSize: 10, color: BRAND.muted, padding: '4px 6px', cursor: 'pointer' }}>{open ? '▲' : '▾'}</span>
                             </td>

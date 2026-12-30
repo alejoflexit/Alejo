@@ -1,4 +1,4 @@
-import { parseValor, montoDe, cuotasDe, planDescuento, cadeteDePago, estadoCuotas, mondayOf, filtroEnvio, sinDecidirPorCadete } from './extraviadosShared';
+import { parseValor, montoDe, cuotasDe, planDescuento, cadeteDePago, estadoCuotas, mondayOf, filtroEnvio, sinDecidirPorCadete, mensajeDescuento } from './extraviadosShared';
 
 test('parseValor entiende los formatos de LightData y del Excel', () => {
   expect(parseValor('92199.00')).toBe(92199);
@@ -64,8 +64,26 @@ test('alerta de Liquidaciones: agrupa lo que nadie decidió, solo de quien está
     r('Sharon Nievas', 180868), r('sharon  nievas', 21479), r('Borda', null), r('Yan', 100, { descontar: true }),
     r('Tejada', 100, { no_descontar: true }), r('Ya cobró', 100), r(null, 100),
   ], new Set(['sharon nievas', 'borda', 'yan', 'tejada']));
-  expect(out).toEqual([
+  expect(out.map(({ items, ...g }) => g)).toEqual([
     { key: 'sharon nievas', cadete: 'Sharon Nievas', n: 2, monto: 202347, sinValor: 0 },
     { key: 'borda', cadete: 'Borda', n: 1, monto: 0, sinValor: 1 },
   ]);
+});
+
+test('mensaje al chofer: fecha en que se le asignó a él, no a otro', () => {
+  const items = [
+    { cadete: 'Yamila Segovia', tipo: 'extraviado', cliente: 'Wabro SA', codigo: '488', id_interno: '1', valor_declarado: 98073.9 },
+    { cadete: 'Yamila Segovia', tipo: 'roto', cliente: 'Impercuber', codigo: '484', id_interno: '2', valor_declarado: 34744 },
+  ];
+  const [g] = sinDecidirPorCadete(items, new Set(['yamila segovia']));
+  const envios = new Map([
+    ['1', { direccion: 'Avenida Gaona 40900', localidad: 'Moreno', fecha_flexit: '30/11/2026 13:58', asignaciones: [
+      { fecha: '02/12/2026 15:48:23', asignado_a: 'Yamila Segovia' }, { fecha: '30/11/2026 15:00:00', asignado_a: 'Yamila Segovia' }, { fecha: '05/12/2026 10:00:00', asignado_a: 'Otro' }] }],
+    ['2', { direccion: 'Misiones 30', localidad: 'Marcos Paz', fecha_flexit: '12/11/2026 13:59', asignaciones: [] }],
+  ]);
+  const msg = mensajeDescuento(g, envios);
+  expect(msg).toContain('1) Extraviado · Wabro SA\nAsignado el 02/12 15:48\nAvenida Gaona 40900, Moreno\nEnvío 488\nValor: $98.074');
+  expect(msg).toContain('2) Roto · Impercuber\nIngresó el 12/11');
+  expect(msg).toContain('Total: $132.818');
+  expect(mensajeDescuento({ ...g, n: 1, items: [items[0]] }, new Map())).toContain('este paquete figura a tu nombre para descontar:\n\nExtraviado · Wabro SA\nEnvío 488');
 });
