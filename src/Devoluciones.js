@@ -347,6 +347,23 @@ export default function Devoluciones({ abrirEnvio = null }) {
       return true;
     } catch (e) { toast("No se pudo guardar la nota: " + String(e.message || e).slice(0, 60)); return false; }
   }
+  // El seller se lo llevó sin remito firmado: remito interno ya confirmado (mismo camino que "Stock propio") → el
+  // workflow lo marca devuelto en LightData. El motivo queda en las notas del envío, con quién y cuándo.
+  async function devolverSinRemito(c, motivo) {
+    const m = String(motivo || "").trim();
+    if (!m) return false;
+    try {
+      const abiertos = await sbFetch(`remitos_devolucion?dids=cs.{${Number(c.did)}}&estado=in.(emitido,por_confirmar,procesando,error)&select=codigo`);
+      if (abiertos.length) { toast(`Ya está en el remito ${abiertos[0].codigo}: cerralo desde ahí`); await cargar(); return false; }
+      const [row] = await sbFetch("remitos_devolucion", { method: "POST", body: JSON.stringify({ cliente: c.cliente, dids: [Number(c.did)], creado_por: yo(), chofer: "Sin remito firmado" }) });
+      await sbFetch(`remitos_devolucion?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ estado: "procesando", confirmado_por: yo(), confirmado_at: new Date().toISOString() }) });
+    } catch (e) { toast("No se pudo marcar devuelto: " + String(e.message || e).slice(0, 60)); return false; }
+    await agregarNota(c, `Devuelto sin remito firmado: ${m}`);
+    const p = await pedirAccion("procesar").catch(() => null);
+    toast(p && p.ok ? "Se marca devuelto en LightData en 1–3 minutos" : "Quedó guardado: se marca en LightData en la próxima corrida");
+    [2000, 100000, 180000].forEach((ms) => setTimeout(() => cargar(), ms));
+    return true;
+  }
   // Lugar de un paquete: el que se le puso a mano (ej. P2 por grande) o el de su seller
   const ingresosHoy = useMemo(() => ingresosDelDia(casos, hoyAR(), ubic).length, [casos, ubic]);
   const lugarDe = (c) => c.ubicacion_manual || ubicacionDe(c.cliente, ubic).codigo;
@@ -720,7 +737,7 @@ export default function Devoluciones({ abrirEnvio = null }) {
               <Fila key={c.did} c={c} remito={remitoDe.get(c.did)} ubicacion={lugarDe(c).replace("Caja ", "")} codigosLugar={codigosLugar} onLugar={(cod) => cambiarLugar(c.did, cod)} lugarSeller={ubicacionDe(c.cliente, ubic).codigo} abierto={abierto === c.did} marcado={sel.has(c.did)}
                 onToggle={() => setAbierto(abierto === c.did ? null : c.did)}
                 onSel={(v) => setSel((s) => { const n = new Set(s); v ? n.add(c.did) : n.delete(c.did); return n; })}
-                onCadete={(n) => { setFCadete(n); setBusca(""); }} onIngreso={(deshacer) => marcarIngreso([c], deshacer)} onEtiqueta={(m, nota) => etiquetar([c], m, nota)} onNota={(t) => agregarNota(c, t)} ocupado={ocupado}
+                onCadete={(n) => { setFCadete(n); setBusca(""); }} onIngreso={(deshacer) => marcarIngreso([c], deshacer)} onEtiqueta={(m, nota) => etiquetar([c], m, nota)} onNota={(t) => agregarNota(c, t)} onSinRemito={(m) => devolverSinRemito(c, m)} ocupado={ocupado}
                 onReclamar={() => reclamar(c.cadete, [c])} onVerEnvio={abrirEnvio ? () => abrirEnvio(c.did) : null} />
             ))}
             {lista.length > 400 && <div style={{ padding: 12, textAlign: "center", color: C.ink3, fontSize: 12 }}>Mostrando 400 de {num(lista.length)}. Usá el buscador para acotar.</div>}
@@ -867,7 +884,7 @@ function EtapaCard({ id, titulo, ayuda, valor, plataDecl, activo, venc, vencidos
   );
 }
 
-function Fila({ c, remito, ubicacion, codigosLugar = [], onLugar, lugarSeller, abierto, marcado, onToggle, onSel, onCadete, onIngreso, onEtiqueta, onNota, onReclamar, onVerEnvio, ocupado }) {
+function Fila({ c, remito, ubicacion, codigosLugar = [], onLugar, lugarSeller, abierto, marcado, onToggle, onSel, onCadete, onIngreso, onEtiqueta, onNota, onSinRemito, onReclamar, onVerEnvio, ocupado }) {
   const [nota, setNota] = useState(c.marca_nota || "");
   useEffect(() => { setNota(c.marca_nota || ""); }, [c.marca_nota]);
   const [nueva, setNueva] = useState("");
@@ -943,6 +960,7 @@ function Fila({ c, remito, ubicacion, codigosLugar = [], onLugar, lugarSeller, a
             {c.etapa === "calle" && !(c.volvio_a_salir && !c.vencido) && c.cadete && !CHOFER_FICTICIO.test(c.cadete) && <button className="dv-btn" disabled={ocupado} onClick={onReclamar}>Copiar reclamo</button>}
             {c.etapa === "deposito" && c.ingreso_deposito_at && !c.en_deposito_ld && <button className="dv-btn" disabled={ocupado} onClick={() => onIngreso(true)}>Volver a “en la calle”</button>}
             {(c.etapa === "calle" || c.etapa === "retiro") && <button className="dv-btn pri" disabled={ocupado} onClick={() => onIngreso(false)}>Pasar a depósito</button>}
+            {c.etapa === "deposito" && !c.cerrado && !remito && <DevueltoSinRemito onConfirmar={onSinRemito} disabled={ocupado} />}
             <input className="dv-input" style={{ flex: "1 1 180px" }} placeholder="Motivo de la etiqueta (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} />
             {Object.entries(MARCAS).map(([k, lbl]) => (
               <button key={k} className={"dv-btn" + (c.marca === k ? " on" : "")} disabled={ocupado} onClick={() => onEtiqueta(c.marca === k ? null : k, nota)}>{c.marca === k ? `Quitar “${lbl}”` : lbl}</button>
@@ -951,6 +969,20 @@ function Fila({ c, remito, ubicacion, codigosLugar = [], onLugar, lugarSeller, a
         </div>
       )}
     </div>
+  );
+}
+// Cierre puntual sin firma: pide el motivo antes de confirmar
+function DevueltoSinRemito({ onConfirmar, disabled }) {
+  const [abierto, setAbierto] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  if (!abierto) return <button className="dv-btn" disabled={disabled} onClick={() => setAbierto(true)}>Devuelto sin remito</button>;
+  return (
+    <form style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: "1 1 100%" }} onSubmit={async (e) => { e.preventDefault(); if (enviando || !motivo.trim()) return; setEnviando(true); const ok = await onConfirmar(motivo); setEnviando(false); if (ok) setAbierto(false); }}>
+      <input className="dv-input" autoFocus style={{ flex: "1 1 220px" }} placeholder="¿Quién se lo llevó y por qué no firmó?" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      <button className="dv-btn pri" type="submit" disabled={!motivo.trim() || enviando}>{enviando ? "Guardando…" : "Marcar devuelto"}</button>
+      <button className="dv-btn" type="button" disabled={enviando} onClick={() => setAbierto(false)}>Cancelar</button>
+    </form>
   );
 }
 const Dato = ({ k, v }) => <div><div style={{ fontSize: 11, color: C.ink3 }}>{k}</div><div style={{ fontSize: 13, marginTop: 2 }}>{v}</div></div>;
