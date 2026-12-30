@@ -112,6 +112,7 @@ async function estadoMasivo(page, dids, estado) {
 }
 
 // ---------- 1) PROCESAR REMITOS FIRMADOS ----------
+let remitosConError = false;
 async function procesarRemitos(page) {
   const remitos = await sb('remitos_devolucion?estado=eq.procesando&select=id,codigo,dids&order=id');
   if (!remitos.length) { console.log('Sin remitos para procesar'); return 0; }
@@ -146,6 +147,7 @@ async function procesarRemitos(page) {
         for (const d of pendientes) (Number(despues[d]?.header?.estado_envio) === ESTADO.DEVUELTO_CLIENTE ? resultado.ok : resultado.fallo).push(d);
       }
       const bien = resultado.fallo.length === 0;
+      if (!bien) remitosConError = true;
       await sb(`remitos_devolucion?id=eq.${rem.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
         estado: bien ? 'devuelto' : 'error', procesado_at: new Date().toISOString(), resultado,
         error: bien ? null : `${resultado.fallo.length} envío(s) no quedaron en "Devuelto al cliente": ${resultado.fallo.map((d) => (motivos[d] ? `${d} (${motivos[d]})` : d)).join(', ')}`,
@@ -162,17 +164,18 @@ async function procesarRemitos(page) {
   return remitos.length;
 }
 
-// Remitos con error cuyos envíos ya figuran TODOS "Devuelto al cliente" (los pasaron a mano en LightData): se cierran
+// Remitos con error cuyos envíos ya figuran TODOS devueltos: se cierran. Vale el estado "Devuelto al cliente" o la marca
+// de la sección Devoluciones de LightData (los "Entregado" no admiten el cambio de estado, pero sí quedan con la marca).
 async function cerrarRemitosResueltos() {
   const rems = await sbTodo('remitos_devolucion?estado=eq.error&select=id,codigo,dids,resultado&order=id');
   let n = 0;
   for (const r of rems) {
     const dids = (r.dids || []).map(Number).filter(Boolean);
     if (!dids.length) continue;
-    const dev = await sb(`devoluciones?did=in.(${dids.join(',')})&estado_ld=eq.${ESTADO.DEVUELTO_CLIENTE}&select=did`);
+    const dev = await sb(`devoluciones?did=in.(${dids.join(',')})&or=(estado_ld.eq.${ESTADO.DEVUELTO_CLIENTE},devuelto_ld.is.true)&select=did`);
     if (new Set(dev.map((d) => Number(d.did))).size !== new Set(dids).size) continue;
-    await sb(`remitos_devolucion?id=eq.${r.id}&estado=eq.error`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ estado: 'devuelto', error: null, resultado: { ...(r.resultado || {}), cerrado_a_mano: true } }) });
-    console.log(`Remito ${r.codigo}: resuelto a mano en LightData, se cierra`);
+    await sb(`remitos_devolucion?id=eq.${r.id}&estado=eq.error`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ estado: 'devuelto', error: null, resultado: { ...(r.resultado || {}), cerrado_por_sync: true } }) });
+    console.log(`Remito ${r.codigo}: figura devuelto en LightData, se cierra`);
     n++;
   }
   return n;
@@ -536,7 +539,8 @@ async function main() {
     if (ACCION !== 'sync') { const n = await procesarRemitos(page); detalle += `remitos ${n}; `; }
     if (ACCION !== 'procesar') { try { const n = await sumarNoEntregados(page); if (n) detalle += `no entregados sumados ${n}; `; } catch (e) { console.log(`::error title=No entregados::${String(e.message).slice(0, 300)}`); detalle += `no entregados falló: ${String(e.message).slice(0, 100)}; `; } }
     if (ACCION !== 'procesar') { try { const n = await reasignarDeposito(page); if (n) detalle += `reasignados a depósito ${n}; `; } catch (e) { console.error(e.message); detalle += `reasignar falló: ${String(e.message).slice(0, 100)}; `; } }
-    if (ACCION !== 'procesar') { const s = await sync(page); detalle += `devoluciones ${s.total}, fichas ${s.fichas}`; try { const n = await cerrarRemitosResueltos(); if (n) detalle += `; remitos cerrados a mano ${n}`; } catch (e) { console.error('cerrar remitos:', e.message); } }
+    // Si un remito quedó con error, releer ya: puede figurar devuelto por la marca de Devoluciones (cambios entregados)
+    if (ACCION !== 'procesar' || remitosConError) { const s = await sync(page); detalle += `devoluciones ${s.total}, fichas ${s.fichas}`; try { const n = await cerrarRemitosResueltos(); if (n) detalle += `; remitos cerrados ${n}`; } catch (e) { console.error('cerrar remitos:', e.message); } }
     await sb('devoluciones_sync?id=eq.1', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ultima_at: new Date().toISOString(), ok: true, detalle }) });
     console.log('Listo:', detalle);
     console.log(`::notice title=Devoluciones::${detalle.replace(/\n/g, ' ')}`); // visible en las anotaciones del run

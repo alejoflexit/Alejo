@@ -66,7 +66,7 @@ const AYUDA = {
   calleVenc: `En la calle hace más de ${LIMITE_CALLE} días. Son los primeros a reclamar.`,
   depositoVenc: `En el depósito hace más de ${LIMITE_DEPOSITO} días sin devolverse al cliente.`,
   retiro: "Cambios que el cadete todavía no retiró al comprador. No suman en “En la calle” hasta que se retiran.",
-  devuelto: "Ya figuran “Devuelto al cliente” en LightData (por remito firmado o cargado a mano). Caso cerrado.",
+  devuelto: "Ya figuran devueltos en LightData (por remito firmado o cargado a mano). Los cambios entregados siguen en estado “Entregado”, con la marca de devueltos. Caso cerrado.",
   marcados: "Tienen etiqueta: reclamado al cadete, extraviado o descartado. Extraviados y descartados no suman en los totales.",
   gestionar: "Paquetes que llegaron y no se sabe de quién son (ej. un retiro que el cadete no pudo ubicar). Se cargan con foto, quién lo trajo y una nota, y quedan acá hasta vincularlos a un envío o cerrarlos.",
   extraviados: "Envíos marcados como extraviados. No suman en los totales. Abrí cada uno para ver y agregar notas del seguimiento (reclamo a ML, al cadete, al seller…).",

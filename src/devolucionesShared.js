@@ -34,7 +34,9 @@ export function armarCaso(d, g = {}, ahora = Date.now()) {
   const tipo = g.tipo_override || d.tipo;
   if (tipo === "NO_ES") return null;
   let etapa, desde;
-  if (d.estado_ld === 14) {
+  // devuelto_ld = marcado devuelto en la sección Devoluciones de LightData (lo hace el remito firmado). Desde el
+  // 22/12/2026 un "Entregado" no puede pasar al estado 14: el cambio devuelto queda "Entregado" + esa marca.
+  if (d.estado_ld === 14 || d.devuelto_ld) {
     etapa = "devuelto"; desde = d.fecha_devuelto_cliente || d.fecha_dev_ld;
   } else if (tipo === "CANCELADO" || tipo === "NO_ENTREGADO") {
     // En depósito: asignado a "devuelto deposito" en LightData, o marcado "Ingresó a depósito" en la app

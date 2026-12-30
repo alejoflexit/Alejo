@@ -236,3 +236,10 @@ test("cambiosDeEnvio encuentra el retiro con venta en otro formato o seller con 
   const f = cambiosDeEnvio(casos, { id_interno: 1, direccion: "Av Cabildo 3734", razon_social: "Zeta" });
   expect(f.flojo).toBe(true);
 });
+
+test("cambio entregado con la marca de devuelto de LightData (sin estado 14) queda devuelto", () => {
+  const c = armarCaso({ ...base, tipo: "CAMBIO", estado_ld: 5, en_deposito_ld: true, devuelto_ld: true, fecha_dev_ld: "2026-10-19T10:00:00-03:00" }, {}, AHORA);
+  expect(c.etapa).toBe("devuelto");
+  expect(c.desde).toBe("2026-10-19T10:00:00-03:00");
+  expect(armarCaso({ ...base, tipo: "CAMBIO", estado_ld: 5, en_deposito_ld: true, devuelto_ld: false }, {}, AHORA).etapa).toBe("deposito");
+});
